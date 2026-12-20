@@ -1,0 +1,36 @@
+{
+  "sourceLanguage" : "de",
+  "strings" : {
+    "Das Profil wurde abgelehnt: %@" : {
+
+    },
+    "Das TOTP-Secret ist ungültig." : {
+
+    },
+    "Der Server hat die Anmeldung abgelehnt." : {
+
+    },
+    "Die Netzwerkeinstellungen ließen sich nicht setzen: %@" : {
+
+    },
+    "Die Zugangsdaten wurden nicht angenommen: %@" : {
+
+    },
+    "Ein anderer Benutzer dieses Macs ist bereits verbunden." : {
+
+    },
+    "Für diese Anmeldeart fehlt das TOTP-Secret." : {
+
+    },
+    "Verbindung beendet" : {
+
+    },
+    "Verbindung fehlgeschlagen: %@" : {
+
+    },
+    "Verbindungen werden über die App FactorVPN gestartet." : {
+
+    }
+  },
+  "version" : "1.0"
+}

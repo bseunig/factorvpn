@@ -15,8 +15,9 @@ struct FactorVPNApp: App {
                 Button("Extension deaktivieren") { model.systemExtension.deactivate() }
                 Divider()
                 Button("VPN-Konfiguration anlegen") { Task { await model.vpn.installTestConfiguration() } }
-                Button("Testtunnel starten") { model.vpn.startTestTunnel() }
-                Button("Testtunnel stoppen") { model.vpn.stopTestTunnel() }
+                Button("Verbinden") { Task { await model.connect() } }
+                    .disabled(!model.form.isComplete)
+                Button("Trennen") { model.vpn.disconnect() }
                 Divider()
                 Button("XPC-Ping senden") { Task { await model.pingExtension() } }
             }

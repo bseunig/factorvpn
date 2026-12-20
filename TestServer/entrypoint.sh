@@ -1,8 +1,13 @@
 #!/bin/sh
 # Starts one test server variant (SPEC 11). Throwaway PKI and client profiles go to /pki,
-# which run.sh mounts from TestServer/pki (ignored by git).
+# which the test scripts mount from TestServer/pki (ignored by git).
+# A second argument split|full adds the tunnel targets of Etappe 3: web and DNS on 10.8.0.1,
+# 10.99.0.1 (pushed route) and 10.98.0.1 (only reachable over the default route). The optional
+# third argument "network mask" is pushed as an extra route that covers the server's own address.
 set -eu
 VARIANT=${1:-1}
+TUNNEL=${2:-}
+COVER=${3:-}
 PKI=/pki
 RUN=/run/factorvpn
 mkdir -p "$PKI/profiles" "$RUN"
@@ -67,5 +72,29 @@ rm -f "$RUN/used"
   printf '%b' "$EXTRA"
 } > "$RUN/server.conf"
 
-echo "FactorVPN-Testserver Variante $VARIANT ($(openvpn --version | head -1 | cut -d' ' -f1-2))"
+if [ -n "$TUNNEL" ]; then
+  ip addr add 10.99.0.1/32 dev lo
+  ip addr add 10.98.0.1/32 dev lo
+  ip -6 addr add fd00:99::1/128 dev lo
+  mkdir -p "$RUN/www"
+  printf 'factorvpn-tunnel-ok\n' > "$RUN/www/index.html"
+  httpd -p 80 -h "$RUN/www"
+  # Answers only the test zone; there is no upstream, so a full tunnel cannot leak queries outward.
+  dnsmasq --no-resolv --no-hosts --bind-dynamic --interface=tun0 --log-queries --log-facility=- \
+    --address=/web.factorvpn.test/10.99.0.1 --address=/full.factorvpn.test/10.98.0.1 \
+    --address=/web.factorvpn.test/fd00:99::1
+  {
+    printf 'server-ipv6 fd00:8::/64\n'
+    printf 'push "route 10.99.0.0 255.255.255.0"\npush "route-ipv6 fd00:99::/64"\n'
+    printf 'push "dhcp-option DNS 10.8.0.1"\n'
+    if [ -n "$COVER" ]; then printf 'push "route %s"\n' "$COVER"; fi
+    case "$TUNNEL" in
+      split) printf 'push "dhcp-option DOMAIN factorvpn.test"\n' ;;
+      full) printf 'push "redirect-gateway def1 ipv6"\n' ;;
+      *) echo "Unbekannter Tunnelmodus $TUNNEL" >&2; exit 1 ;;
+    esac
+  } >> "$RUN/server.conf"
+fi
+
+echo "FactorVPN-Testserver Variante $VARIANT${TUNNEL:+, Tunnel $TUNNEL} ($(openvpn --version | head -1 | cut -d' ' -f1-2))"
 exec openvpn --config "$RUN/server.conf"

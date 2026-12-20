@@ -1,9 +1,11 @@
 import NetworkExtension
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Stage 1: development status only. The real main window follows in stage 5.
+/// Development window. The real main window follows in stage 5.
 struct ContentView: View {
-    let model: AppModel
+    @Bindable var model: AppModel
+    @State private var isImportingProfile = false
 
     var body: some View {
         Form {
@@ -24,18 +26,54 @@ struct ContentView: View {
                     Button("Deaktivieren") { model.systemExtension.deactivate() }
                 }
             }
-            Section("Testtunnel") {
-                StatusRow(title: "Status", text: model.vpn.status.text, isOK: model.vpn.status == .connected)
+            Section("Verbindung (Entwicklung)") {
+                LabeledContent("Profil") {
+                    HStack {
+                        Text(model.form.profileName ?? String(localized: "Keines gewählt"))
+                            .foregroundStyle(.secondary)
+                        Button("Auswählen …") { isImportingProfile = true }
+                    }
+                }
+                Picker("Anmeldung", selection: $model.form.authMode) {
+                    ForEach(AuthMode.allCases, id: \.self) { Text($0.text).tag($0) }
+                }
+                if model.form.authMode != .certificateOnly {
+                    TextField("Benutzername", text: $model.form.username)
+                        .textContentType(.username)
+                    SecureField("Passwort", text: $model.form.password)
+                }
+                if model.form.authMode == .passwordCode || model.form.authMode == .codePassword {
+                    SecureField("TOTP-Secret", text: $model.form.totpSecret)
+                }
+                Toggle("Ältere Datenverschlüsselung erlauben", isOn: $model.form.allowCompatibilityCiphers)
+                HStack {
+                    Button("Verbinden") { Task { await model.connect() } }
+                        .disabled(!model.form.isComplete || model.vpn.status == .connected || model.vpn.status == .connecting)
+                    Button("Trennen") { model.vpn.disconnect() }
+                        .disabled(model.vpn.status == .disconnected || model.vpn.status == .invalid)
+                }
+            }
+            Section("Status") {
+                StatusRow(title: "Tunnel", text: model.vpn.status.text, isOK: model.vpn.status == .connected)
                 if let error = model.vpn.lastError {
                     Text(error).foregroundStyle(.secondary)
                 }
-                HStack {
-                    Button("Konfiguration anlegen") { Task { await model.vpn.installTestConfiguration() } }
-                    Button("Starten") { model.vpn.startTestTunnel() }
-                        .disabled(!model.vpn.hasConfiguration)
-                    Button("Stoppen") { model.vpn.stopTestTunnel() }
-                        .disabled(!model.vpn.hasConfiguration)
+                if let status = model.tunnelStatus, status.ownedByCaller {
+                    if let ip = status.vpnIPv4 { LabeledContent("IPv4 im Tunnel", value: ip) }
+                    if let ip = status.vpnIPv6 { LabeledContent("IPv6 im Tunnel", value: ip) }
+                    if let server = status.server {
+                        LabeledContent("Server", value: "\(server) (\(status.serverProtocol ?? "?"))")
+                    }
+                    if let since = status.connectedSince {
+                        LabeledContent("Verbunden seit") { Text(since, style: .relative) }
+                    }
+                    LabeledContent("Empfangen / gesendet",
+                                   value: "\(status.bytesIn.formatted(.byteCount(style: .binary))) / \(status.bytesOut.formatted(.byteCount(style: .binary)))")
+                } else if model.tunnelStatus?.state != nil, model.tunnelStatus?.ownedByCaller == false, model.tunnelStatus?.state != .idle {
+                    Text("Ein anderer Benutzer dieses Macs ist verbunden.")
                 }
+                Button("VPN-Konfiguration anlegen") { Task { await model.vpn.installTestConfiguration() } }
+                    .disabled(model.vpn.hasConfiguration)
             }
             Section("XPC") {
                 if let result = model.xpcResult {
@@ -45,8 +83,30 @@ struct ContentView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 460, minHeight: 420)
+        .frame(minWidth: 480, minHeight: 560)
+        .fileImporter(isPresented: $isImportingProfile, allowedContentTypes: [.data, .text]) { result in
+            loadProfile(result)
+        }
         .task { await model.vpn.load() }
+        .task { await model.pollStatus() }
+        #if DEBUG
+        .task { await model.runLaunchEnvironmentActions() }
+        #endif
+    }
+
+    private func loadProfile(_ result: Result<URL, any Error>) {
+        guard case .success(let url) = result else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // Profiles are small text files; anything large or binary is not one.
+        guard let data = try? Data(contentsOf: url), data.count <= 200 * 1024,
+              let text = String(data: data, encoding: .utf8) else {
+            model.form.profileName = String(localized: "Datei ist kein Profil")
+            model.form.profile = ""
+            return
+        }
+        model.form.profile = text
+        model.form.profileName = url.lastPathComponent
     }
 }
 
@@ -74,6 +134,17 @@ extension SystemExtensionController.State {
         case .willCompleteAfterReboot: String(localized: "Wirksam nach Neustart")
         case .deactivated: String(localized: "Deaktiviert")
         case .failed(let message): String(localized: "Fehler: \(message)")
+        }
+    }
+}
+
+extension AuthMode {
+    var text: String {
+        switch self {
+        case .passwordOnly: String(localized: "Passwort")
+        case .passwordCode: String(localized: "Passwort, dann Code")
+        case .codePassword: String(localized: "Code, dann Passwort")
+        case .certificateOnly: String(localized: "Nur Zertifikat")
         }
     }
 }

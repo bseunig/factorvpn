@@ -32,8 +32,8 @@ struct XPCCodecTests {
     @Test(arguments: [
         Data(),
         Data("nicht json".utf8),
-        Data(#"{"version":1}"#.utf8),
-        Data(#"{"version":1,"body":{"unbekannt":{}}}"#.utf8),
+        Data(#"{"version":\#(XPCWire.protocolVersion)}"#.utf8),
+        Data(#"{"version":\#(XPCWire.protocolVersion),"body":{"unbekannt":{}}}"#.utf8),
     ])
     func rejectsMalformedMessages(_ data: Data) {
         #expect(throws: XPCFailure.malformedMessage) {

@@ -11,7 +11,7 @@ RUN curl -fsSL -o /tmp/openvpn.tar.gz https://swupdate.openvpn.org/community/rel
  && make -j"$(nproc)" && make install-strip DESTDIR=/out
 
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
-RUN apk add --no-cache openssl libcap-ng oath-toolkit-oathtool
+RUN apk add --no-cache openssl libcap-ng oath-toolkit-oathtool iproute2 dnsmasq tcpdump busybox-extras
 COPY --from=build /out/usr/sbin/openvpn /usr/sbin/openvpn
 COPY entrypoint.sh auth.sh /etc/openvpn/
 RUN chmod 0755 /etc/openvpn/entrypoint.sh /etc/openvpn/auth.sh

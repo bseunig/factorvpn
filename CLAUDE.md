@@ -51,6 +51,10 @@ git submodule update --init && Vendor/build.sh
 # Core-Abnahme gegen den Docker-Testserver (OrbStack muss laufen; dauert gut 10 Minuten)
 TestServer/run-core-tests.sh [fixed nocache provider token]
 
+# Tunnel-Abnahme (Etappe 3) mit dem Debug-Build in /Applications; FactorVPN darf nicht laufen.
+# --activate ersetzt vorher die Extension. "full" leitet den ganzen Mac etwa eine Minute in den Container.
+TestServer/run-tunnel-tests.sh [--activate] [split full]
+
 # String Catalogs mit neuen Texten füllen (xcodebuild build tut das nicht, Xcode selbst schon)
 xcodebuild -exportLocalizations -project FactorVPN.xcodeproj -localizationPath build/xcloc -exportLanguage de
 
@@ -71,3 +75,6 @@ Release/release.sh [--install]
 - Die Build-Nummer stammt aus der Pre-Action des jeweils vorigen Builds (Xcode liest die xcconfig vor der Pre-Action). Sie ist trotzdem bei jedem Build neu, und nur darauf kommt es an.
 - Nach Änderungen an der Extension: bauen, in der App „Debug > Extension aktivieren“ (ersetzt die ältere Fassung). Entfernte Fassungen verschwinden erst nach einem Neustart.
 - Die Extension läuft als root und für den ganzen Mac. Debugger nur als root anhängen.
+- Die VPN-Konfiguration merkt sich die Signatur-Anforderung der Extension. Nach einem Wechsel zwischen Developer-ID- und Entwicklungsfassung muss sie neu gespeichert werden, sonst meldet macOS „VPN-App ist nicht installiert“ (der Debug-Testablauf tut das selbst).
+- Sockets der Extension verlassen den Mac nur über die primäre Schnittstelle. Der Testserver wird deshalb über die en0-Adresse des Macs angesprochen (OrbStack veröffentlicht den Port dort), nicht über OrbStacks `bridge100`.
+- Der Core verlangt, dass der Tun nach `tun_start` verbunden ist; `setTunnelNetworkSettings` wird darum im io-Thread abgewartet.

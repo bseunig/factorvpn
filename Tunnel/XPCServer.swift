@@ -66,6 +66,29 @@ final class XPCConnectionHandler: NSObject, TunnelXPCProtocol, Sendable {
         case .ping:
             logger.notice("XPC-Ping von Benutzer-ID \(self.peerUserID, privacy: .public)")
             return .pong(PongInfo(protocolVersion: XPCWire.protocolVersion, extensionBuild: extensionBuild, peerUserID: peerUserID))
+        case .prepareSession(let request):
+            if let problem = Self.validate(request) {
+                logger.error("Übergabe abgelehnt: \(problem, privacy: .public)")
+                return .failure(.invalidSession(problem))
+            }
+            if TunnelRegistry.shared.isBlocked(for: peerUserID) {
+                logger.error("Übergabe abgelehnt: Sitzung eines anderen Benutzers aktiv")
+                return .failure(.invalidSession(TunnelError.sessionOfOtherUser.localizedDescription))
+            }
+            let token = SessionStore.shared.store(request, ownerUserID: peerUserID)
+            logger.notice("Zugangsdaten übernommen für Benutzer-ID \(self.peerUserID, privacy: .public)")
+            return .sessionToken(token)
+        case .status:
+            return .status(TunnelRegistry.shared.status(for: peerUserID))
         }
+    }
+
+    private static func validate(_ request: SessionRequest) -> String? {
+        if request.profile.isEmpty { return "Profil fehlt" }
+        if request.authMode != .certificateOnly, request.username.isEmpty { return "Benutzername fehlt" }
+        if request.authMode == .passwordCode || request.authMode == .codePassword {
+            guard let secret = request.totpSecret, (try? TOTP(base32Secret: secret)) != nil else { return "TOTP-Secret ungültig" }
+        }
+        return nil
     }
 }

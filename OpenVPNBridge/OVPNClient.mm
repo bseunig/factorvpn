@@ -6,6 +6,14 @@
 
 #include <client/ovpncli.hpp>
 
+#include <mutex>
+#include <sys/socket.h>
+#include <vector>
+
+#if defined(OPENVPN_EXTERNAL_TUN_FACTORY)
+#include "OVPNPacketTunLink.hpp"
+#endif
+
 using namespace openvpn;
 
 namespace {
@@ -30,7 +38,87 @@ void Wipe(std::string &s)
     s.clear();
 }
 
+} // namespace
+
+@interface OVPNRoute ()
+- (instancetype)initWithAddress:(NSString *)address prefixLength:(NSInteger)prefixLength;
+@end
+
+@interface OVPNNetworkSettings ()
+- (instancetype)initWithRemote:(NSString *)remote;
+@property (nonatomic, readwrite, copy, nullable) NSString *ipv4Address;
+@property (nonatomic, readwrite) NSInteger ipv4PrefixLength;
+@property (nonatomic, readwrite, copy, nullable) NSString *ipv6Address;
+@property (nonatomic, readwrite) NSInteger ipv6PrefixLength;
+@property (nonatomic, readwrite) BOOL redirectIPv4;
+@property (nonatomic, readwrite) BOOL redirectIPv6;
+@property (nonatomic, readwrite) BOOL blockIPv6;
+@property (nonatomic, readwrite, copy) NSArray<OVPNRoute *> *includedIPv4Routes;
+@property (nonatomic, readwrite, copy) NSArray<OVPNRoute *> *excludedIPv4Routes;
+@property (nonatomic, readwrite, copy) NSArray<OVPNRoute *> *includedIPv6Routes;
+@property (nonatomic, readwrite, copy) NSArray<OVPNRoute *> *excludedIPv6Routes;
+@property (nonatomic, readwrite, copy) NSArray<NSString *> *dnsServers;
+@property (nonatomic, readwrite, copy) NSArray<NSString *> *dnsMatchDomains;
+@property (nonatomic, readwrite, copy) NSArray<NSString *> *searchDomains;
+@property (nonatomic, readwrite) NSInteger mtu;
+@end
+
+@interface OVPNConnectionInfo ()
+- (instancetype)initWithInfo:(const ClientAPI::ConnectionInfo &)info stats:(const ClientAPI::TransportStats &)stats;
+@end
+
+namespace {
+
+#if defined(OPENVPN_EXTERNAL_TUN_FACTORY)
+NSArray<OVPNRoute *> *ToRoutes(const std::vector<fvpn::Route> &routes)
+{
+    NSMutableArray<OVPNRoute *> *out = [NSMutableArray arrayWithCapacity:routes.size()];
+    for (const auto &r : routes)
+        [out addObject:[[OVPNRoute alloc] initWithAddress:ToNS(r.address) prefixLength:r.prefix_length]];
+    return out;
+}
+
+NSArray<NSString *> *ToStrings(const std::vector<std::string> &values)
+{
+    NSMutableArray<NSString *> *out = [NSMutableArray arrayWithCapacity:values.size()];
+    for (const auto &v : values)
+        [out addObject:ToNS(v)];
+    return out;
+}
+
+OVPNNetworkSettings *MakeSettings(const fvpn::NetworkSettings &n)
+{
+    OVPNNetworkSettings *s = [[OVPNNetworkSettings alloc] initWithRemote:ToNS(n.remote_address)];
+    if (!n.ipv4_address.empty())
+    {
+        s.ipv4Address = ToNS(n.ipv4_address);
+        s.ipv4PrefixLength = n.ipv4_prefix_length;
+    }
+    if (!n.ipv6_address.empty())
+    {
+        s.ipv6Address = ToNS(n.ipv6_address);
+        s.ipv6PrefixLength = n.ipv6_prefix_length;
+    }
+    s.redirectIPv4 = n.redirect_ipv4;
+    s.redirectIPv6 = n.redirect_ipv6;
+    s.blockIPv6 = n.block_ipv6;
+    s.includedIPv4Routes = ToRoutes(n.included_ipv4);
+    s.excludedIPv4Routes = ToRoutes(n.excluded_ipv4);
+    s.includedIPv6Routes = ToRoutes(n.included_ipv6);
+    s.excludedIPv6Routes = ToRoutes(n.excluded_ipv6);
+    s.dnsServers = ToStrings(n.dns_servers);
+    s.dnsMatchDomains = ToStrings(n.dns_match_domains);
+    s.searchDomains = ToStrings(n.search_domains);
+    s.mtu = n.mtu;
+    return s;
+}
+#endif
+
 class BridgeClient final : public ClientAPI::OpenVPNClient
+#if defined(OPENVPN_EXTERNAL_TUN_FACTORY)
+    ,
+                           public fvpn::PacketTunHost
+#endif
 {
   public:
     BridgeClient(OVPNEventHandler eventHandler, OVPNLogHandler logHandler)
@@ -76,9 +164,83 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
         req.errorText = "External PKI wird nicht unterstützt";
     }
 
+    void set_tunnel_handlers(OVPNSettingsHandler settingsHandler, OVPNPacketWriter packetWriter)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        settingsHandler_ = settingsHandler;
+        packetWriter_ = packetWriter;
+    }
+
+#if defined(OPENVPN_EXTERNAL_TUN_FACTORY)
+    TunClientFactory *new_tun_factory(const ExternalTun::Config &conf, const OptionList &) override
+    {
+        return fvpn::new_packet_tun_factory(conf, link_);
+    }
+
+    std::string apply_settings(const fvpn::NetworkSettings &network) override
+    {
+        OVPNSettingsHandler handler;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            handler = settingsHandler_;
+        }
+        if (!handler)
+            return "kein Paket-Tunnel";
+        // The handler completes on another thread, so waiting here cannot deadlock the io thread.
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        __block NSString *failure = nil;
+        @autoreleasepool
+        {
+            handler(MakeSettings(network), ^(NSString *error) {
+                failure = [error copy];
+                dispatch_semaphore_signal(done);
+            });
+        }
+        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)) != 0)
+            return "Zeitüberschreitung beim Setzen der Netzwerkeinstellungen";
+        return failure ? ToStd(failure) : std::string();
+    }
+
+    void write_packet(const unsigned char *data, size_t size) override
+    {
+        OVPNPacketWriter writer;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            writer = packetWriter_;
+        }
+        if (!writer || size == 0)
+            return;
+        const int version = data[0] >> 4;
+        if (version != 4 && version != 6)
+            return;
+        @autoreleasepool
+        {
+            writer([NSData dataWithBytes:data length:size], @(version == 6 ? AF_INET6 : AF_INET));
+        }
+    }
+
+    void receive_packets(std::vector<std::vector<unsigned char>> packets)
+    {
+        fvpn::packet_tun_receive(link_, std::move(packets));
+    }
+#endif
+
+    void connect_finished()
+    {
+#if defined(OPENVPN_EXTERNAL_TUN_FACTORY)
+        fvpn::packet_tun_reset(link_);
+#endif
+    }
+
   private:
     OVPNEventHandler eventHandler_;
     OVPNLogHandler logHandler_;
+    std::mutex mutex_;
+    OVPNSettingsHandler settingsHandler_;
+    OVPNPacketWriter packetWriter_;
+#if defined(OPENVPN_EXTERNAL_TUN_FACTORY)
+    std::shared_ptr<fvpn::PacketTunLink> link_ = fvpn::make_packet_tun_link(*this);
+#endif
 };
 
 } // namespace
@@ -174,6 +336,56 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
 }
 @end
 
+@implementation OVPNRoute
+- (instancetype)initWithAddress:(NSString *)address prefixLength:(NSInteger)prefixLength
+{
+    if ((self = [super init]))
+    {
+        _address = [address copy];
+        _prefixLength = prefixLength;
+    }
+    return self;
+}
+@end
+
+@implementation OVPNNetworkSettings
+- (instancetype)initWithRemote:(NSString *)remote
+{
+    if ((self = [super init]))
+    {
+        _remoteAddress = [remote copy];
+        _ipv4PrefixLength = -1;
+        _ipv6PrefixLength = -1;
+        _includedIPv4Routes = @[];
+        _excludedIPv4Routes = @[];
+        _includedIPv6Routes = @[];
+        _excludedIPv6Routes = @[];
+        _dnsServers = @[];
+        _dnsMatchDomains = @[];
+        _searchDomains = @[];
+    }
+    return self;
+}
+@end
+
+@implementation OVPNConnectionInfo
+- (instancetype)initWithInfo:(const ClientAPI::ConnectionInfo &)info stats:(const ClientAPI::TransportStats &)stats
+{
+    if ((self = [super init]))
+    {
+        _serverHost = ToNS(info.serverHost);
+        _serverPort = ToNS(info.serverPort);
+        _serverProtocol = ToNS(info.serverProto);
+        _serverIP = ToNS(info.serverIp);
+        _vpnIPv4 = ToNS(info.vpnIp4);
+        _vpnIPv6 = ToNS(info.vpnIp6);
+        _bytesIn = stats.bytesIn;
+        _bytesOut = stats.bytesOut;
+    }
+    return self;
+}
+@end
+
 @implementation OVPNClient
 {
     std::unique_ptr<BridgeClient> _client;
@@ -263,7 +475,9 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
 {
     try
     {
-        return [OVPNStatus fromCore:_client->connect()];
+        ClientAPI::Status status = _client->connect();
+        _client->connect_finished();
+        return [OVPNStatus fromCore:status];
     }
     catch (const std::exception &e)
     {
@@ -309,6 +523,40 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
     catch (...)
     {
         return NO;
+    }
+}
+
+- (void)setSettingsHandler:(OVPNSettingsHandler)settingsHandler packetWriter:(OVPNPacketWriter)packetWriter
+{
+    _client->set_tunnel_handlers([settingsHandler copy], [packetWriter copy]);
+}
+
+- (void)receivePackets:(NSArray<NSData *> *)packets
+{
+#if defined(OPENVPN_EXTERNAL_TUN_FACTORY)
+    std::vector<std::vector<unsigned char>> copies;
+    copies.reserve(packets.count);
+    for (NSData *p in packets)
+    {
+        const auto *bytes = static_cast<const unsigned char *>(p.bytes);
+        copies.emplace_back(bytes, bytes + p.length);
+    }
+    _client->receive_packets(std::move(copies));
+#endif
+}
+
+- (nullable OVPNConnectionInfo *)connectionInfo
+{
+    try
+    {
+        const ClientAPI::ConnectionInfo info = _client->connection_info();
+        if (!info.defined)
+            return nil;
+        return [[OVPNConnectionInfo alloc] initWithInfo:info stats:_client->transport_stats()];
+    }
+    catch (...)
+    {
+        return nil;
     }
 }
 

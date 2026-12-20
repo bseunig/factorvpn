@@ -3,8 +3,9 @@ import NetworkExtension
 import Observation
 import os
 
-/// Manages the stage-1 test configuration. `providerConfiguration` stays empty:
-/// it is readable by others and must never carry secrets.
+/// Manages the development VPN configuration. `providerConfiguration` stays empty:
+/// it is readable by others and must never carry secrets. Credentials reach the
+/// extension only through the XPC handover; the options carry just the one-time token.
 @Observable
 final class VPNController {
     private(set) var status: NEVPNStatus = .invalid
@@ -42,17 +43,26 @@ final class VPNController {
         }
     }
 
-    func startTestTunnel() {
+    func connect(_ request: SessionRequest) async {
+        lastError = nil
+        if manager == nil { await installTestConfiguration() }
         guard let manager else { return }
+        guard let client = XPCClient.forEmbeddedExtension() else {
+            lastError = String(localized: "Dienstname der Extension nicht gefunden")
+            return
+        }
         do {
-            try manager.connection.startVPNTunnel(options: nil)
-            logger.notice("Testtunnel angefordert")
+            guard case .sessionToken(let token) = try await client.send(.prepareSession(request)) else {
+                throw XPCClientError.unexpectedResponse
+            }
+            try manager.connection.startVPNTunnel(options: [XPCWire.tokenOptionKey: token as NSString])
+            logger.notice("Tunnel angefordert")
         } catch {
-            report(error, context: "Starten")
+            report(error, context: "Verbinden")
         }
     }
 
-    func stopTestTunnel() {
+    func disconnect() {
         manager?.connection.stopVPNTunnel()
     }
 
@@ -67,13 +77,39 @@ final class VPNController {
             forName: .NEVPNStatusDidChange, object: connection, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.status = self?.manager?.connection.status ?? .invalid
+                self?.statusChanged()
+            }
+        }
+    }
+
+    private func statusChanged() {
+        let previous = status
+        status = manager?.connection.status ?? .invalid
+        logger.notice("VPN-Status \(self.status.rawValue, privacy: .public)")
+        if status == .disconnected, previous != .disconnected, let connection = manager?.connection {
+            // The extension's reason for ending, e.g. a rejected login.
+            Task {
+                do {
+                    // The async variant reports the last error by throwing it.
+                    try await connection.fetchLastDisconnectError()
+                } catch {
+                    lastError = error.localizedDescription
+                    logger.error("Tunnel beendet: \(error.localizedDescription, privacy: .public)")
+                }
             }
         }
     }
 
     private func report(_ error: any Error, context: String) {
-        logger.error("VPN \(context, privacy: .public): \(error.localizedDescription, privacy: .public)")
-        lastError = error.localizedDescription
+        let message: String
+        if case XPCClientError.remote(.invalidSession(let reason)) = error {
+            message = reason
+        } else if let error = error as? XPCClientError {
+            message = String(describing: error)
+        } else {
+            message = error.localizedDescription
+        }
+        logger.error("VPN \(context, privacy: .public): \(message, privacy: .public)")
+        lastError = message
     }
 }

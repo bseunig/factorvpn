@@ -7,7 +7,13 @@
     "Aktivieren" : {
 
     },
+    "Ältere Datenverschlüsselung erlauben" : {
+
+    },
     "Anfrage läuft …" : {
+
+    },
+    "Anmeldung" : {
 
     },
     "Antwort von Build %@, Benutzer-ID %u" : {
@@ -30,7 +36,19 @@
         }
       }
     },
+    "Auswählen …" : {
+
+    },
+    "Benutzername" : {
+
+    },
     "Build" : {
+
+    },
+    "Code, dann Passwort" : {
+
+    },
+    "Datei ist kein Profil" : {
 
     },
     "Deaktivieren" : {
@@ -43,6 +61,12 @@
 
     },
     "Dienstname der Extension nicht gefunden" : {
+
+    },
+    "Ein anderer Benutzer dieses Macs ist verbunden." : {
+
+    },
+    "Empfangen / gesendet" : {
 
     },
     "Extension aktivieren" : {
@@ -66,52 +90,70 @@
     "Installation" : {
 
     },
+    "IPv4 im Tunnel" : {
+
+    },
+    "IPv6 im Tunnel" : {
+
+    },
     "Keine Antwort: %@" : {
 
     },
     "Keine Konfiguration" : {
 
     },
-    "Konfiguration anlegen" : {
+    "Keines gewählt" : {
 
     },
     "Nicht im Programme-Ordner" : {
 
     },
+    "Nur Zertifikat" : {
+
+    },
     "Ort" : {
+
+    },
+    "Passwort" : {
+
+    },
+    "Passwort, dann Code" : {
 
     },
     "Ping senden" : {
 
     },
+    "Profil" : {
+
+    },
     "Programme-Ordner" : {
 
     },
-    "Starten" : {
+    "Server" : {
 
     },
     "Status" : {
 
     },
-    "Stoppen" : {
-
-    },
     "System Extension" : {
 
     },
-    "Testtunnel" : {
+    "TOTP-Secret" : {
 
     },
-    "Testtunnel starten" : {
-
-    },
-    "Testtunnel stoppen" : {
+    "Trennen" : {
 
     },
     "Trennt …" : {
 
     },
+    "Tunnel" : {
+
+    },
     "Unbekannt" : {
+
+    },
+    "Verbinden" : {
 
     },
     "Verbindet …" : {
@@ -120,7 +162,13 @@
     "Verbindet erneut …" : {
 
     },
+    "Verbindung (Entwicklung)" : {
+
+    },
     "Verbunden" : {
+
+    },
+    "Verbunden seit" : {
 
     },
     "VPN-Konfiguration anlegen" : {
