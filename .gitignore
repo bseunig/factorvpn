@@ -4,3 +4,4 @@ build/
 DerivedData/
 *.xcarchive
 Config/BuildNumber.xcconfig
+Vendor/build/

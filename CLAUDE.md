@@ -20,8 +20,12 @@ Nativer OpenVPN-Client für macOS 27 mit TOTP, verteilt per Developer ID. Die vo
 | --- | --- |
 | `FactorVPN/` | App (SwiftUI, Standard-Isolation `MainActor`) |
 | `Tunnel/` | System Extension mit Packet Tunnel Provider (Standard-Isolation `nonisolated`) |
-| `Shared/` | in App und Extension: Kennungen, XPC-Protokoll |
-| `Config/` | `Base.xcconfig`; `BuildNumber.xcconfig` entsteht bei jedem Build und ist nicht im Repo |
+| `Shared/` | in App, Extension und CoreCheck: Kennungen, XPC-Protokoll, TOTP |
+| `OpenVPNBridge/` | Objective-C++-Brücke zu OpenVPN 3 Core; keine C++-Typen in Swift |
+| `CoreCheck/` | Kommandozeilen-Prüfprogramm für Core und Brücke (`OPENVPN_FORCE_TUN_NULL`) |
+| `Vendor/` | `openvpn3` (Submodule auf festem Tag), `patches/`, `build.sh`; Ergebnis in `Vendor/build/` (nicht im Repo) |
+| `TestServer/` | Docker-Testserver (OrbStack), Varianten aus SPEC 11, Abnahmetest der Etappe 2 |
+| `Config/` | `Base.xcconfig`, `OpenVPNCore.xcconfig` (Core-Pfade, Defines, Härtung); `BuildNumber.xcconfig` entsteht bei jedem Build und ist nicht im Repo |
 | `Scripts/` | Build-Nummer, Kopie nach `/Applications`, XPC-Prüfprogramm |
 | `Release/` | `release.sh` |
 
@@ -40,6 +44,12 @@ xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
 # Unit-Tests
 xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath build/DerivedData -allowProvisioningUpdates test
+
+# OpenVPN-3-Abhängigkeiten bauen (OpenSSL 3.5 LTS statisch, asio, Core mit Patches); einmalig und nach Pin-Änderungen
+git submodule update --init && Vendor/build.sh
+
+# Core-Abnahme gegen den Docker-Testserver (OrbStack muss laufen; dauert gut 10 Minuten)
+TestServer/run-core-tests.sh [fixed nocache provider token]
 
 # String Catalogs mit neuen Texten füllen (xcodebuild build tut das nicht, Xcode selbst schon)
 xcodebuild -exportLocalizations -project FactorVPN.xcodeproj -localizationPath build/xcloc -exportLanguage de

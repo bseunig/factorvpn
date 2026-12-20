@@ -1,0 +1,24 @@
+// Build settings for every target that compiles OpenVPN 3 Core (OpenVPNBridge/).
+// Vendor/build comes from Vendor/build.sh.
+
+
+OPENVPN_VENDOR = $(SRCROOT)/Vendor/build
+
+SYSTEM_HEADER_SEARCH_PATHS = $(inherited) $(OPENVPN_VENDOR)/openvpn3 $(OPENVPN_VENDOR)/asio/include $(OPENVPN_VENDOR)/openssl/include
+USER_HEADER_SEARCH_PATHS = $(inherited) $(SRCROOT)/OpenVPNBridge
+
+// HAVE_LZ4 off and NO_LZO on: no decompressors for data from the network (SPEC 6 uses compressionMode "no").
+OPENVPN_CORE_DEFINES = ASIO_STANDALONE USE_ASIO USE_OPENSSL NO_LZO
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) $(OPENVPN_CORE_DEFINES) $(OPENVPN_TUN_DEFINES)
+
+CLANG_CXX_LANGUAGE_STANDARD = c++20
+GCC_ENABLE_CPP_EXCEPTIONS = YES
+CLANG_ENABLE_OBJC_ARC = YES
+
+// Hardening for code that parses network input as root (SPEC 3.5).
+CLANG_CXX_STANDARD_LIBRARY_HARDENING = extensive
+CLANG_ENABLE_CPLUSPLUS_TYPED_ALLOCATOR_SUPPORT = YES
+OTHER_CFLAGS = $(inherited) -fstack-protector-strong
+OTHER_CPLUSPLUSFLAGS = $(OTHER_CFLAGS)
+
+OTHER_LDFLAGS = $(inherited) $(OPENVPN_VENDOR)/openssl/lib/libssl.a $(OPENVPN_VENDOR)/openssl/lib/libcrypto.a
