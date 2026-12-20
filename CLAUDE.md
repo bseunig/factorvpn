@@ -55,11 +55,21 @@ TestServer/run-core-tests.sh [fixed nocache provider token]
 # --activate ersetzt vorher die Extension. "full" leitet den ganzen Mac etwa eine Minute in den Container.
 TestServer/run-tunnel-tests.sh [--activate] [split full]
 
+# Anmelde-Abnahme (Etappe 4): Stufen × Verbinden/Neuverhandlung/Netzwechsel, Abbruch nach zwei Codes,
+# Token-Fälle, Variante 3, On-Demand. onConnect/always fragen Touch ID; --sleep schickt den Mac je Stufe
+# in den Ruhezustand; der Netzwechsel schaltet WLAN kurz aus. Braucht vorher Scripts/xpc-probe.sh.
+TestServer/run-auth-tests.sh [--activate] [--sleep] [never onConnect always lockout tokens reuse ondemand]
+
+# Prüfungen mit sudo (selbst im Terminal starten): Speicherabzug der Extension vor/nach dem Trennen,
+# fremder Benutzer (nobody) gegen Status und On-Demand-Kopie
+TestServer/run-root-checks.sh
+
 # String Catalogs mit neuen Texten füllen (xcodebuild build tut das nicht, Xcode selbst schon)
 xcodebuild -exportLocalizations -project FactorVPN.xcodeproj -localizationPath build/xcloc -exportLanguage de
 
-# XPC-Abnahme: falsch signierte Clients müssen abgewiesen werden (Extension muss aktiv sein)
-Scripts/xpc-probe.sh
+# XPC-Abnahme: falsch signierte Clients und übergroße Nachrichten müssen abgewiesen werden
+# (Extension muss aktiv sein); --foreign zusätzlich als Benutzer nobody (sudo)
+Scripts/xpc-probe.sh [--foreign]
 
 # Zustand der System Extension und Protokoll (in zsh /usr/bin/log, `log` ist dort ein Builtin)
 systemextensionsctl list
@@ -78,3 +88,9 @@ Release/release.sh [--install]
 - Die VPN-Konfiguration merkt sich die Signatur-Anforderung der Extension. Nach einem Wechsel zwischen Developer-ID- und Entwicklungsfassung muss sie neu gespeichert werden, sonst meldet macOS „VPN-App ist nicht installiert“ (der Debug-Testablauf tut das selbst).
 - Sockets der Extension verlassen den Mac nur über die primäre Schnittstelle. Der Testserver wird deshalb über die en0-Adresse des Macs angesprochen (OrbStack veröffentlicht den Port dort), nicht über OrbStacks `bridge100`.
 - Der Core verlangt, dass der Tun nach `tun_start` verbunden ist; `setTunnelNetworkSettings` wird darum im io-Thread abgewartet.
+- Geheimnisse reisen per XPC als eigener Datenblock (`SecretPayload`) neben dem JSON und liegen in der Extension nur in `SecretBytes`, die beim Ende des Tunnels überschrieben werden. Die Sperre in `SecretBytes` ist nicht rekursiv: im Block von `withUnsafeBytes`/`withBytesIfPresent` dasselbe Objekt nicht erneut anfassen.
+- Debug-Starts tun nur etwas, wenn `FACTORVPN_TEST_ACTION` oder `FACTORVPN_TEST_PROFILE_BASE64` gesetzt ist (Testskripte).
+- On-Demand startet nach jedem Fehlschlag sofort neu; die wachsende Wartezeit zählt deshalb die Extension über Sitzungen hinweg (`TunnelRegistry`).
+- Schlüsselbund der App: Zugangsdaten in einem geschützten Eintrag (Stufe = dessen Zugriffsschutz), die unkritischen Einstellungen in einem zweiten, ungeschützten. macOS fragt sonst schon beim Lesen der Attribute eines geschützten Eintrags nach Touch ID.
+- Die Netzbeobachtung der Extension zählt eigene `utun`-Schnittstellen nicht mit; sie wechseln bei jedem Setzen der Netzwerkeinstellungen und lösten sonst eine Schleife von Neuverbindungen aus.
+- Abnahme mit Ruhezustand: `pmset sleepnow` schaltet bei zugeklapptem Mac mit externem Bildschirm nur den Bildschirm aus; der Benutzer wählt Apple-Menü > Ruhezustand. Die private WLAN-Adresse muss für den Netzwechsel-Test „Aus“ oder „Fest“ sein, sonst wechselt die Adresse des Macs und damit die des Testservers.

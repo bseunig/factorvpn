@@ -20,10 +20,15 @@ nonisolated struct TOTP: Sendable {
     private let key: SymmetricKey
 
     init(secret: Data, algorithm: Algorithm = .sha1, digits: Int = 6, period: Int = 30) throws(TOTPError) {
-        guard !secret.isEmpty else { throw .emptySecret }
+        try self.init(keyBytes: secret, algorithm: algorithm, digits: digits, period: period)
+    }
+
+    /// SymmetricKey keeps its own copy; callers may overwrite `keyBytes` afterwards.
+    init(keyBytes: some ContiguousBytes, algorithm: Algorithm = .sha1, digits: Int = 6, period: Int = 30) throws(TOTPError) {
+        guard keyBytes.withUnsafeBytes({ !$0.isEmpty }) else { throw .emptySecret }
         guard digits == 6 || digits == 8 else { throw .unsupportedDigits(digits) }
         guard (1...300).contains(period) else { throw .invalidPeriod(period) }
-        self.key = SymmetricKey(data: secret)
+        self.key = SymmetricKey(data: keyBytes)
         self.algorithm = algorithm
         self.digits = digits
         self.period = period
@@ -66,32 +71,101 @@ nonisolated struct TOTP: Sendable {
 }
 
 nonisolated enum Base32 {
-    private static let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".utf8)
-
     /// Decodes RFC 4648 Base32; tolerates lowercase, spaces, hyphens and missing padding.
     static func decode(_ text: String) throws(TOTPError) -> Data {
+        var copy = text
+        return try copy.withUTF8 { (utf8) throws(TOTPError) -> Data in
+            var bytes = try decode(bytes: UnsafeRawBufferPointer(utf8))
+            defer { memset_s(&bytes, bytes.count, 0, bytes.count) }
+            return Data(bytes)
+        }
+    }
+
+    /// The caller owns the result and should overwrite it after use.
+    static func decode(bytes input: UnsafeRawBufferPointer) throws(TOTPError) -> [UInt8] {
         var buffer: UInt32 = 0
         var bits = 0
-        var output = Data()
+        var output: [UInt8] = []
+        output.reserveCapacity(input.count * 5 / 8 + 1)
         var padding = false
-        for char in text.uppercased().utf8 {
+        for raw in input {
+            let char = (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(raw) ? raw - 32 : raw
             switch char {
             case UInt8(ascii: " "), UInt8(ascii: "-"), UInt8(ascii: "\t"):
                 continue
             case UInt8(ascii: "="):
                 padding = true
                 continue
+            case UInt8(ascii: "A")...UInt8(ascii: "Z") where !padding:
+                buffer = (buffer << 5) | UInt32(char - UInt8(ascii: "A"))
+            case UInt8(ascii: "2")...UInt8(ascii: "7") where !padding:
+                buffer = (buffer << 5) | UInt32(char - UInt8(ascii: "2") + 26)
             default:
-                guard !padding, let index = alphabet.firstIndex(of: char) else { throw .invalidBase32 }
-                buffer = (buffer << 5) | UInt32(index)
-                bits += 5
-                if bits >= 8 {
-                    bits -= 8
-                    output.append(UInt8((buffer >> UInt32(bits)) & 0xff))
-                }
+                memset_s(&output, output.count, 0, output.count)
+                throw .invalidBase32
+            }
+            bits += 5
+            if bits >= 8 {
+                bits -= 8
+                output.append(UInt8((buffer >> UInt32(bits)) & 0xff))
             }
         }
+        buffer = 0
         guard !output.isEmpty else { throw .emptySecret }
         return output
+    }
+}
+
+/// Parameters besides the secret; travel without it (SPEC 4.2).
+nonisolated struct TOTPParameters: Codable, Sendable, Equatable {
+    var algorithm: TOTP.Algorithm = .sha1
+    var digits = 6
+    var period = 30
+}
+
+nonisolated extension TOTP {
+    init(base32 secret: SecretBytes, parameters: TOTPParameters) throws(TOTPError) {
+        let decoded = secret.withUnsafeBytes { bytes in Result { () throws(TOTPError) in try Base32.decode(bytes: bytes) } }
+        var key = try decoded.get()
+        defer { memset_s(&key, key.count, 0, key.count) }
+        try self.init(keyBytes: key, algorithm: parameters.algorithm, digits: parameters.digits, period: parameters.period)
+    }
+}
+
+/// `otpauth://totp/Label?secret=…&algorithm=SHA1&digits=6&period=30` as exported by authenticator apps.
+nonisolated struct TOTPURI: Equatable {
+    enum ParseError: Error, Equatable {
+        case notOTPAuth
+        case notTOTP
+        case missingSecret
+        case invalid(TOTPError)
+        case unsupportedAlgorithm(String)
+    }
+
+    var secret: String
+    var parameters: TOTPParameters
+    var label: String
+
+    static func parse(_ text: String) throws(ParseError) -> TOTPURI {
+        guard let components = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "otpauth" else { throw .notOTPAuth }
+        guard components.host?.lowercased() == "totp" else { throw .notTOTP }
+        let items = Dictionary((components.queryItems ?? []).map { ($0.name.lowercased(), $0.value ?? "") },
+                               uniquingKeysWith: { first, _ in first })
+        guard let secret = items["secret"], !secret.isEmpty else { throw .missingSecret }
+        var parameters = TOTPParameters()
+        if let value = items["algorithm"] {
+            guard let algorithm = TOTP.Algorithm(rawValue: value.lowercased()) else { throw .unsupportedAlgorithm(value) }
+            parameters.algorithm = algorithm
+        }
+        if let value = items["digits"] { parameters.digits = Int(value) ?? -1 }
+        if let value = items["period"] { parameters.period = Int(value) ?? -1 }
+        do {
+            _ = try TOTP(base32Secret: secret, algorithm: parameters.algorithm, digits: parameters.digits, period: parameters.period)
+        } catch {
+            throw .invalid(error)
+        }
+        let label = String(components.path.drop { $0 == "/" })
+        return TOTPURI(secret: secret, parameters: parameters, label: label)
     }
 }

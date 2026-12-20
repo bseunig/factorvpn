@@ -7,10 +7,22 @@
     "Das TOTP-Secret ist ungültig." : {
 
     },
+    "Der Server antwortet nicht." : {
+
+    },
     "Der Server hat die Anmeldung abgelehnt." : {
 
     },
+    "Der Server hat die Anmeldung zweimal abgelehnt, auch mit einem neuen Code. Um eine Sperre des Kontos zu vermeiden, wird es nicht weiter versucht. Prüfen Sie Passwort und TOTP-Secret und ob die Uhrzeit dieses Macs stimmt." : {
+
+    },
+    "Die Anmeldung wurde zuletzt abgelehnt. Bitte in FactorVPN neu verbinden." : {
+
+    },
     "Die Netzwerkeinstellungen ließen sich nicht setzen: %@" : {
+
+    },
+    "Die Verbindung wurde unterbrochen. Für diese Verbindung ist zum Neuverbinden eine Anmeldung nötig." : {
 
     },
     "Die Zugangsdaten wurden nicht angenommen: %@" : {

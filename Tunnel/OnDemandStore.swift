@@ -1,0 +1,95 @@
+import Foundation
+import os
+import Security
+
+/// Copy of a connection's credentials in the file-based System keychain, for On-Demand starts
+/// without the app (SPEC 5.4). Only this extension is on the item's ACL; macOS offers no other way
+/// to restrict an item in that keychain, hence the deprecated SecAccess APIs.
+nonisolated enum OnDemandStore {
+    private static let service = "dev.seunig.FactorVPN.ondemand"
+    private static let logger = Logger(subsystem: Identifiers.logSubsystem, category: "ondemand")
+
+    struct Record: Codable, Sendable {
+        var request: SessionRequest
+        var ownerUserID: uid_t
+    }
+
+    enum StoreError: Error, Equatable {
+        case keychain(OSStatus)
+        case accessCreation(OSStatus)
+        case corrupt
+    }
+
+    private static func baseQuery(_ connectionID: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: connectionID,
+            kSecUseDataProtectionKeychain as String: false,
+        ]
+    }
+
+    private static func systemKeychain() throws(StoreError) -> SecKeychain {
+        var keychain: SecKeychain?
+        let status = SecKeychainOpen("/Library/Keychains/System.keychain", &keychain)
+        guard status == errSecSuccess, let keychain else { throw .keychain(status) }
+        return keychain
+    }
+
+    static func save(_ request: SessionRequest, payload: Data, ownerUserID: uid_t) throws(StoreError) {
+        var trusted: SecTrustedApplication?
+        var status = SecTrustedApplicationCreateFromPath(nil, &trusted)
+        guard status == errSecSuccess, let trusted else { throw .accessCreation(status) }
+        var access: SecAccess?
+        status = SecAccessCreate("FactorVPN On-Demand" as CFString, [trusted] as CFArray, &access)
+        guard status == errSecSuccess, let access else { throw .accessCreation(status) }
+        guard let record = try? JSONEncoder().encode(Record(request: request, ownerUserID: ownerUserID)) else { throw .corrupt }
+
+        let keychain = try systemKeychain()
+        try delete(request.connectionID)
+        var query = baseQuery(request.connectionID)
+        query[kSecUseKeychain as String] = keychain
+        query[kSecAttrAccess as String] = access
+        query[kSecAttrLabel as String] = "FactorVPN On-Demand"
+        query[kSecAttrGeneric as String] = record
+        query[kSecValueData as String] = payload
+        status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else { throw .keychain(status) }
+        logger.notice("On-Demand-Kopie gespeichert")
+    }
+
+    /// The record without secrets; reading attributes needs no ACL decision.
+    static func record(_ connectionID: String) throws(StoreError) -> Record? {
+        var query = baseQuery(connectionID)
+        query[kSecMatchSearchList as String] = [try systemKeychain()]
+        query[kSecReturnAttributes as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw .keychain(status) }
+        guard let attributes = result as? [String: Any], let data = attributes[kSecAttrGeneric as String] as? Data,
+              let record = try? JSONDecoder().decode(Record.self, from: data) else { throw .corrupt }
+        return record
+    }
+
+    static func load(_ connectionID: String) throws(StoreError) -> (Record, SessionSecrets)? {
+        guard let record = try record(connectionID) else { return nil }
+        var query = baseQuery(connectionID)
+        query[kSecMatchSearchList as String] = [try systemKeychain()]
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw .keychain(status) }
+        guard let fields = try? SecretPayload.decode(data) else { throw .corrupt }
+        return (record, SessionSecrets(fields))
+    }
+
+    static func delete(_ connectionID: String) throws(StoreError) {
+        var query = baseQuery(connectionID)
+        query[kSecMatchSearchList as String] = [try systemKeychain()]
+        let status = SecItemDelete(query as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw .keychain(status) }
+        if status == errSecSuccess { logger.notice("On-Demand-Kopie gelöscht") }
+    }
+}

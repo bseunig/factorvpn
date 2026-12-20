@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Bindable var model: AppModel
     @State private var isImportingProfile = false
+    @State private var askOnDemandConsent = false
 
     var body: some View {
         Form {
@@ -23,7 +24,7 @@ struct ContentView: View {
                 StatusRow(title: "Zustand", text: model.systemExtension.state.text, isOK: model.systemExtension.state == .active)
                 HStack {
                     Button("Aktivieren") { model.systemExtension.activate() }
-                    Button("Deaktivieren") { model.systemExtension.deactivate() }
+                    Button("Deaktivieren") { Task { await model.deactivateExtension() } }
                 }
             }
             Section("Verbindung (Entwicklung)") {
@@ -46,12 +47,56 @@ struct ContentView: View {
                     SecureField("TOTP-Secret", text: $model.form.totpSecret)
                 }
                 Toggle("Ältere Datenverschlüsselung erlauben", isOn: $model.form.allowCompatibilityCiphers)
+                Picker("Abfrage", selection: $model.form.policy) {
+                    ForEach(CredentialPolicy.allCases, id: \.self) { Text($0.text).tag($0) }
+                }
+                if let error = model.formError {
+                    Text(error).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button("Im Schlüsselbund sichern") { Task { _ = await model.saveForm() } }
+                        .disabled(!model.form.isComplete)
+                    Button("Löschen") { Task { await model.deleteSavedConnection() } }
+                        .disabled(model.savedSettings == nil)
+                }
+            }
+            Section("Gespeicherte Verbindung") {
+                if let saved = model.savedSettings {
+                    LabeledContent("Abfrage", value: saved.policy.text)
+                    Toggle("On-Demand (Debug)", isOn: Binding(
+                        get: { model.vpn.onDemandEnabled },
+                        set: { on in
+                            if on { askOnDemandConsent = true } else { Task { await model.setOnDemand(false, consentGiven: false) } }
+                        }))
+                        .disabled(saved.policy != .never)
+                    LabeledContent("Kopie für On-Demand", value: model.onDemandCopyExists ? String(localized: "vorhanden") : String(localized: "keine"))
+                } else {
+                    Text("Keine Verbindung gespeichert.")
+                }
+                if model.vpn.waitingForUnlockToReconnect {
+                    Text("Neue Anmeldung nach dem Entsperren.")
+                }
                 HStack {
                     Button("Verbinden") { Task { await model.connect() } }
-                        .disabled(!model.form.isComplete || model.vpn.status == .connected || model.vpn.status == .connecting)
+                        .disabled(model.savedSettings == nil || model.vpn.isAuthenticating
+                                  || model.vpn.status == .connected || model.vpn.status == .connecting)
                     Button("Trennen") { model.vpn.disconnect() }
                         .disabled(model.vpn.status == .disconnected || model.vpn.status == .invalid)
                 }
+            }
+            Section("Schutz") {
+                Toggle("Änderungen schützen", isOn: Binding(
+                    get: { model.settingsGuard.isProtected },
+                    set: { value in Task { await model.settingsGuard.setProtected(value) } }))
+                Picker("Freigabe gilt", selection: Binding(
+                    get: { model.settingsGuard.unlockDuration },
+                    set: { value in Task { await model.settingsGuard.setUnlockDuration(value) } })) {
+                    ForEach(SettingsGuard.UnlockDuration.allCases, id: \.self) { Text($0.text).tag($0) }
+                }
+                .disabled(!model.settingsGuard.isProtected)
+                StatusRow(title: "Einstellungen",
+                          text: model.settingsGuard.isUnlocked ? String(localized: "Freigegeben") : String(localized: "Gesperrt"),
+                          isOK: !model.settingsGuard.isUnlocked)
             }
             Section("Status") {
                 StatusRow(title: "Tunnel", text: model.vpn.status.text, isOK: model.vpn.status == .connected)
@@ -87,7 +132,16 @@ struct ContentView: View {
         .fileImporter(isPresented: $isImportingProfile, allowedContentTypes: [.data, .text]) { result in
             loadProfile(result)
         }
-        .task { await model.vpn.load() }
+        .task {
+            await model.vpn.load()
+            await model.loadSavedConnection()
+        }
+        .alert("On-Demand einschalten?", isPresented: $askOnDemandConsent) {
+            Button("Einschalten") { Task { await model.setOnDemand(true, consentGiven: true) } }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Für On-Demand legt FactorVPN eine Kopie der Zugangsdaten im System-Schlüsselbund ab, die nur die Netzwerkerweiterung lesen kann. Sie wird gelöscht, wenn Sie On-Demand ausschalten, die Abfragestufe ändern oder die Verbindung löschen.")
+        }
         .task { await model.pollStatus() }
         #if DEBUG
         .task { await model.runLaunchEnvironmentActions() }
@@ -120,6 +174,27 @@ private struct StatusRow: View {
         LabeledContent(title) {
             Label(text, systemImage: isOK ? "checkmark.circle.fill" : "circle.dashed")
                 .foregroundStyle(isOK ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+        }
+    }
+}
+
+extension CredentialPolicy {
+    var text: String {
+        switch self {
+        case .never: String(localized: "Keine Abfrage")
+        case .onConnect: String(localized: "Beim Verbinden")
+        case .always: String(localized: "Immer")
+        }
+    }
+}
+
+extension SettingsGuard.UnlockDuration {
+    var text: String {
+        switch self {
+        case .immediately: String(localized: "Sofort wieder sperren")
+        case .oneMinute: String(localized: "1 Minute")
+        case .fiveMinutes: String(localized: "5 Minuten")
+        case .fifteenMinutes: String(localized: "15 Minuten")
         }
     }
 }

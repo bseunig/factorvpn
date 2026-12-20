@@ -50,45 +50,114 @@ final class XPCConnectionHandler: NSObject, TunnelXPCProtocol, Sendable {
         self.extensionBuild = extensionBuild
     }
 
-    func handle(_ request: Data, reply: @escaping @Sendable (Data) -> Void) {
+    func handle(_ request: Data, secrets: Data?, reply: @escaping @Sendable (Data) -> Void) {
         let response: XPCResponse
         do {
-            response = try respond(to: XPCCodec.decode(XPCRequest.self, from: request))
-        } catch {
+            if let secrets, secrets.count > XPCWire.maxSecretsSize { throw XPCFailure.messageTooLarge }
+            response = respond(to: try XPCCodec.decode(XPCRequest.self, from: request), secrets: secrets)
+        } catch let error as XPCFailure {
             logger.error("XPC-Nachricht abgelehnt: \(String(describing: error), privacy: .public)")
             response = .failure(error)
+        } catch {
+            response = .failure(.internalError)
         }
         reply((try? XPCCodec.encode(response)) ?? Data())
     }
 
-    private func respond(to request: XPCRequest) -> XPCResponse {
+    private func respond(to request: XPCRequest, secrets: Data?) -> XPCResponse {
         switch request {
         case .ping:
             logger.notice("XPC-Ping von Benutzer-ID \(self.peerUserID, privacy: .public)")
             return .pong(PongInfo(protocolVersion: XPCWire.protocolVersion, extensionBuild: extensionBuild, peerUserID: peerUserID))
+
         case .prepareSession(let request):
-            if let problem = Self.validate(request) {
-                logger.error("Übergabe abgelehnt: \(problem, privacy: .public)")
-                return .failure(.invalidSession(problem))
+            let sessionSecrets: SessionSecrets
+            switch Self.validate(request, secrets: secrets) {
+            case .failure(let problem):
+                logger.error("Übergabe abgelehnt: \(problem.reason, privacy: .public)")
+                return .failure(.invalidSession(problem.reason))
+            case .success(let value):
+                sessionSecrets = value
             }
             if TunnelRegistry.shared.isBlocked(for: peerUserID) {
+                sessionSecrets.wipe()
                 logger.error("Übergabe abgelehnt: Sitzung eines anderen Benutzers aktiv")
                 return .failure(.invalidSession(TunnelError.sessionOfOtherUser.localizedDescription))
             }
-            let token = SessionStore.shared.store(request, ownerUserID: peerUserID)
-            logger.notice("Zugangsdaten übernommen für Benutzer-ID \(self.peerUserID, privacy: .public)")
+            TunnelRegistry.shared.clearLockOut(request.connectionID)
+            let token = SessionStore.shared.store(request, secrets: sessionSecrets, ownerUserID: peerUserID)
+            // Unredeemed handovers expire and are wiped even if nobody asks again.
+            DispatchQueue.global().asyncAfter(deadline: .now() + XPCWire.sessionTokenLifetime + 1) {
+                SessionStore.shared.discardExpired()
+            }
+            logger.notice("Zugangsdaten übernommen für Benutzer-ID \(self.peerUserID, privacy: .public), Stufe \(request.policy.rawValue, privacy: .public)")
             return .sessionToken(token)
+
         case .status:
             return .status(TunnelRegistry.shared.status(for: peerUserID))
+
+        case .saveOnDemandCopy(let request):
+            guard request.policy == .never else {
+                return .failure(.invalidSession("On-Demand verlangt die Stufe „Keine Abfrage“"))
+            }
+            guard let secrets else { return .failure(.invalidSession("Zugangsdaten fehlen")) }
+            switch Self.validate(request, secrets: secrets) {
+            case .failure(let problem): return .failure(.invalidSession(problem.reason))
+            case .success(let checked): checked.wipe()
+            }
+            do {
+                if let existing = try OnDemandStore.record(request.connectionID), existing.ownerUserID != peerUserID {
+                    return .failure(.notPermitted)
+                }
+                try OnDemandStore.save(request, payload: secrets, ownerUserID: peerUserID)
+                TunnelRegistry.shared.clearLockOut(request.connectionID)
+                return .ok
+            } catch {
+                logger.error("On-Demand-Kopie nicht gespeichert: \(String(describing: error), privacy: .public)")
+                return .failure(.internalError)
+            }
+
+        case .deleteOnDemandCopy(let connectionID):
+            do {
+                guard let existing = try OnDemandStore.record(connectionID) else { return .ok }
+                guard existing.ownerUserID == peerUserID else { return .failure(.notPermitted) }
+                try OnDemandStore.delete(connectionID)
+                return .ok
+            } catch {
+                logger.error("On-Demand-Kopie nicht gelöscht: \(String(describing: error), privacy: .public)")
+                return .failure(.internalError)
+            }
+
+        case .onDemandCopyExists(let connectionID):
+            do {
+                guard let existing = try OnDemandStore.record(connectionID) else { return .flag(false) }
+                return existing.ownerUserID == peerUserID ? .flag(true) : .failure(.notPermitted)
+            } catch {
+                return .failure(.internalError)
+            }
+
+        case .diagnostics:
+            return .diagnostics(TunnelRegistry.shared.diagnostics())
         }
     }
 
-    private static func validate(_ request: SessionRequest) -> String? {
-        if request.profile.isEmpty { return "Profil fehlt" }
-        if request.authMode != .certificateOnly, request.username.isEmpty { return "Benutzername fehlt" }
-        if request.authMode == .passwordCode || request.authMode == .codePassword {
-            guard let secret = request.totpSecret, (try? TOTP(base32Secret: secret)) != nil else { return "TOTP-Secret ungültig" }
+    struct Problem: Error {
+        let reason: String
+    }
+
+    /// Checks the request and decodes its secrets; the caller owns and wipes the result.
+    static func validate(_ request: SessionRequest, secrets: Data?) -> Result<SessionSecrets, Problem> {
+        guard let secrets, let fields = try? SecretPayload.decode(secrets) else { return .failure(Problem(reason: "Zugangsdaten fehlen")) }
+        let sessionSecrets = SessionSecrets(fields)
+        func fail(_ reason: String) -> Result<SessionSecrets, Problem> {
+            sessionSecrets.wipe()
+            return .failure(Problem(reason: reason))
         }
-        return nil
+        if sessionSecrets.profile.isEmpty { return fail("Profil fehlt") }
+        if request.authMode != .certificateOnly, request.username.isEmpty { return fail("Benutzername fehlt") }
+        if request.usesTOTP, (try? TOTP(base32: sessionSecrets.totpSecret, parameters: request.totp)) == nil {
+            return fail("TOTP-Secret ungültig")
+        }
+        return .success(sessionSecrets)
     }
 }

@@ -1,3 +1,7 @@
+// memset_s is only declared with this set before the first include of <string.h>.
+#define __STDC_WANT_LIB_EXT1__ 1
+#include <string.h>
+
 #import "OVPNClient.h"
 
 #include <exception>
@@ -36,6 +40,30 @@ void Wipe(std::string &s)
     for (size_t i = 0; i < s.size(); ++i)
         p[i] = 0;
     s.clear();
+}
+
+// Wipes on every exit path, including exceptions from the core.
+struct WipeOnExit
+{
+    std::string &value;
+    ~WipeOnExit()
+    {
+        Wipe(value);
+    }
+};
+
+std::string FromData(NSData *data)
+{
+    return data ? std::string(static_cast<const char *>(data.bytes), data.length) : std::string();
+}
+
+void WipeIfMutable(NSData *data)
+{
+    if ([data isKindOfClass:[NSMutableData class]])
+    {
+        NSMutableData *mutableData = (NSMutableData *)data;
+        memset_s(mutableData.mutableBytes, mutableData.length, 0, mutableData.length);
+    }
 }
 
 } // namespace
@@ -405,7 +433,10 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
     try
     {
         ClientAPI::Config config;
-        config.content = ToStd(configuration.content);
+        config.content = configuration.profileData ? FromData(configuration.profileData) : ToStd(configuration.content);
+        config.privateKeyPassword = FromData(configuration.privateKeyPassword);
+        WipeOnExit wipeContent{config.content};
+        WipeOnExit wipePassphrase{config.privateKeyPassword};
         config.guiVersion = ToStd(configuration.guiVersion);
         config.connTimeout = static_cast<int>(configuration.connectTimeout);
         config.disableClientCert = configuration.disableClientCertificate;
@@ -469,6 +500,53 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
         }
     };
     return [self provideCreds:creds];
+}
+
+- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordData:(NSData *)password
+{
+    ClientAPI::ProvideCreds creds;
+    creds.username = ToStd(username);
+    creds.password = FromData(password);
+    return [self provideCreds:creds];
+}
+
+- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordDataProvider:(OVPNPasswordDataProvider)provider
+{
+    ClientAPI::ProvideCreds creds;
+    creds.username = ToStd(username);
+    OVPNPasswordDataProvider block = [provider copy];
+    creds.passwordProvider = [block]() -> std::string {
+        @autoreleasepool
+        {
+            NSMutableData *data = block();
+            std::string password = FromData(data);
+            WipeIfMutable(data);
+            return password;
+        }
+    };
+    return [self provideCreds:creds];
+}
+
+- (void)pauseWithReason:(NSString *)reason
+{
+    try
+    {
+        _client->pause(ToStd(reason));
+    }
+    catch (...)
+    {
+    }
+}
+
+- (void)resume
+{
+    try
+    {
+        _client->resume();
+    }
+    catch (...)
+    {
+    }
 }
 
 - (OVPNStatus *)connect

@@ -8,6 +8,7 @@ nonisolated final class SessionStore: Sendable {
 
     struct Handover: Sendable {
         let request: SessionRequest
+        let secrets: SessionSecrets
         let ownerUserID: uid_t
     }
 
@@ -18,12 +19,15 @@ nonisolated final class SessionStore: Sendable {
 
     private let pending = Mutex<[String: Pending]>([:])
 
-    func store(_ request: SessionRequest, ownerUserID: uid_t, now: Date = .now) -> String {
+    func store(_ request: SessionRequest, secrets: SessionSecrets, ownerUserID: uid_t, now: Date = .now) -> String {
         let token = Self.randomToken()
         pending.withLock { entries in
-            // Expired and older handovers of the same user are dropped.
-            entries = entries.filter { $0.value.expires > now && $0.value.handover.ownerUserID != ownerUserID }
-            entries[token] = Pending(handover: Handover(request: request, ownerUserID: ownerUserID),
+            // Expired handovers and older ones of the same user are dropped and wiped.
+            for (key, entry) in entries where entry.expires <= now || entry.handover.ownerUserID == ownerUserID {
+                entry.handover.secrets.wipe()
+                entries.removeValue(forKey: key)
+            }
+            entries[token] = Pending(handover: Handover(request: request, secrets: secrets, ownerUserID: ownerUserID),
                                      expires: now.addingTimeInterval(XPCWire.sessionTokenLifetime))
         }
         return token
@@ -33,13 +37,31 @@ nonisolated final class SessionStore: Sendable {
     func redeem(_ token: String, now: Date = .now) -> Handover? {
         pending.withLock { entries in
             guard let entry = entries.removeValue(forKey: token) else { return nil }
-            return entry.expires > now ? entry.handover : nil
+            guard entry.expires > now else {
+                entry.handover.secrets.wipe()
+                return nil
+            }
+            return entry.handover
+        }
+    }
+
+    func discardExpired(now: Date = .now) {
+        pending.withLock { entries in
+            for (key, entry) in entries where entry.expires <= now {
+                entry.handover.secrets.wipe()
+                entries.removeValue(forKey: key)
+            }
         }
     }
 
     func discardAll() {
-        pending.withLock { $0.removeAll() }
+        pending.withLock { entries in
+            for entry in entries.values { entry.handover.secrets.wipe() }
+            entries.removeAll()
+        }
     }
+
+    var count: Int { pending.withLock { $0.count } }
 
     private static func randomToken() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)

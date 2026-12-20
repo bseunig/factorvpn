@@ -1,20 +1,46 @@
+import Network
 import NetworkExtension
 import os
 import Synchronization
 
-/// Packet tunnel provider: redeems the app's one-time token, runs a TunnelSession and moves
-/// packets between packetFlow and the core.
+/// Packet tunnel provider: redeems the app's one-time token (or, for On-Demand, the System
+/// keychain copy), runs a TunnelSession and moves packets between packetFlow and the core.
+/// With an external tun the core detects neither sleep nor network changes; that happens here (SPEC 3.8).
 final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "tunnel")
     private let readingStarted = Mutex(false)
     private let currentSession = Mutex<TunnelSession?>(nil)
+    private let pathQueue = DispatchQueue(label: "dev.seunig.FactorVPN.path")
+    private let stopRequested = Mutex(false)
+
+    private struct PathState {
+        var monitor: NWPathMonitor?
+        var signature: String?
+        var debounce: DispatchSourceTimer?
+        var pendingReason: String?
+        var asleep = false
+    }
+
+    private let pathState = Mutex(PathState())
+    /// Short wait so that a burst of path updates (Wi-Fi joining, DHCP) causes one reconnect.
+    private static let debounceInterval: TimeInterval = 2
 
     override func startTunnel(options: [String: NSObject]?) async throws {
         logger.notice("startTunnel aufgerufen")
-        guard let token = options?[XPCWire.tokenOptionKey] as? String,
-              let handover = SessionStore.shared.redeem(token) else {
-            logger.error("Start ohne gültiges Token abgelehnt")
-            throw TunnelError.noValidToken
+        stopRequested.withLock { $0 = false }
+        let onDemand = options?[XPCWire.tokenOptionKey] == nil
+        let handover = try redeemHandover(options: options)
+        if onDemand {
+            let failures = TunnelRegistry.shared.onDemandFailures(handover.request.connectionID)
+            if failures > 0 {
+                let delay = RetryPolicy.onDemandDelay(previousFailures: failures)
+                logger.notice("On-Demand-Start nach \(failures, privacy: .public) Fehlschlägen; erster Versuch in \(Int(delay), privacy: .public) s")
+                try? await Task.sleep(for: .seconds(delay))
+                if stopRequested.withLock({ $0 }) {
+                    handover.secrets.wipe()
+                    throw TunnelError.connectionFailed(String(localized: "Verbindung beendet"))
+                }
+            }
         }
 
         let session = try TunnelSession(
@@ -34,17 +60,59 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         TunnelRegistry.shared.activate(session)
         do {
             try await session.start()
+            if onDemand { TunnelRegistry.shared.recordOnDemandResult(session.connectionID, succeeded: true) }
         } catch {
             logger.error("Tunnel nicht aufgebaut: \(error.localizedDescription, privacy: .public)")
+            if onDemand { TunnelRegistry.shared.recordOnDemandResult(session.connectionID, succeeded: false) }
+            if error as? TunnelError == .authenticationFailed(retried: true) {
+                TunnelRegistry.shared.lockOut(session.connectionID)
+            }
             TunnelRegistry.shared.clear(session)
             currentSession.withLock { $0 = nil }
             throw error
         }
+        startPathMonitor()
         logger.notice("Tunnel aufgebaut")
+    }
+
+    private func redeemHandover(options: [String: NSObject]?) throws -> SessionStore.Handover {
+        if let token = options?[XPCWire.tokenOptionKey] as? String {
+            guard let handover = SessionStore.shared.redeem(token) else {
+                logger.error("Start mit ungültigem oder abgelaufenem Token abgelehnt")
+                throw TunnelError.noValidToken
+            }
+            return handover
+        }
+        // Without a token only a configured On-Demand copy may start the tunnel (SPEC 5.2, 5.4).
+        let configuration = (protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration
+        guard let connectionID = configuration?[XPCWire.connectionIDKey] as? String else {
+            logger.error("Start ohne Token abgelehnt")
+            throw TunnelError.noValidToken
+        }
+        let stored: (OnDemandStore.Record, SessionSecrets)?
+        do {
+            stored = try OnDemandStore.load(connectionID)
+        } catch {
+            logger.error("On-Demand-Kopie nicht lesbar: \(String(describing: error), privacy: .public)")
+            throw TunnelError.noValidToken
+        }
+        guard let (record, secrets) = stored, record.request.policy == .never else {
+            logger.error("Start ohne Token abgelehnt: keine On-Demand-Kopie")
+            throw TunnelError.noValidToken
+        }
+        if TunnelRegistry.shared.isLockedOut(connectionID) {
+            secrets.wipe()
+            logger.error("On-Demand-Start abgelehnt: Anmeldung zuletzt zweimal abgelehnt")
+            throw TunnelError.authenticationLockedOut
+        }
+        logger.notice("Start ohne App mit der On-Demand-Kopie")
+        return SessionStore.Handover(request: record.request, secrets: secrets, ownerUserID: record.ownerUserID)
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
         logger.notice("stopTunnel aufgerufen, Grund \(reason.rawValue, privacy: .public)")
+        stopRequested.withLock { $0 = true }
+        stopPathMonitor()
         TunnelRegistry.shared.beginDisconnect()
         let session = currentSession.withLock { s in
             defer { s = nil }
@@ -61,10 +129,81 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func sleep() async {
         logger.notice("Ruhezustand")
+        pathState.withLock { s in
+            s.asleep = true
+            s.debounce?.cancel()
+            s.debounce = nil
+        }
     }
 
     override func wake() {
         logger.notice("Aufgewacht")
+        pathState.withLock { $0.asleep = false }
+        scheduleReconnect(reason: "Ruhezustand")
+    }
+
+    // MARK: - Network changes
+
+    private func startPathMonitor() {
+        // utun interfaces have type .other; without them the monitor sees only the physical path.
+        let monitor = NWPathMonitor(prohibitedInterfaceTypes: [.other])
+        monitor.pathUpdateHandler = { [weak self] path in self?.pathChanged(path) }
+        pathState.withLock { s in
+            s.monitor?.cancel()
+            s.monitor = monitor
+            s.signature = nil
+        }
+        monitor.start(queue: pathQueue)
+    }
+
+    private func stopPathMonitor() {
+        pathState.withLock { s in
+            s.monitor?.cancel()
+            s.monitor = nil
+            s.debounce?.cancel()
+            s.debounce = nil
+        }
+    }
+
+    private func pathChanged(_ path: NWPath) {
+        // Our own utun leaves and rejoins the list whenever settings are applied, i.e. on every
+        // reconnect; counting it made each reconnect look like a network change.
+        let physical = path.availableInterfaces.filter { interface in
+            interface.type != .other && !["utun", "ipsec", "ppp"].contains { interface.name.hasPrefix($0) }
+        }
+        let interfaces = Set(physical.map(\.name)).sorted().joined(separator: ",")
+        let gateways = path.gateways.map { "\($0)" }.sorted().joined(separator: ",")
+        let signature = "\(path.status == .satisfied ? "ok" : "aus")|\(interfaces)|\(gateways)"
+        let (previous, asleep) = pathState.withLock { s -> (String?, Bool) in
+            defer { s.signature = signature }
+            return (s.signature, s.asleep)
+        }
+        guard let previous, previous != signature, !asleep else { return }
+        logger.notice("Netz geändert: \(path.status == .satisfied ? "nutzbar" : "nicht nutzbar", privacy: .public), Schnittstellen \(interfaces, privacy: .public)")
+        if path.status == .satisfied {
+            scheduleReconnect(reason: "Netzwechsel")
+        }
+    }
+
+    private func scheduleReconnect(reason: String) {
+        let timer = DispatchSource.makeTimerSource(queue: pathQueue)
+        timer.schedule(deadline: .now() + Self.debounceInterval, leeway: .milliseconds(200))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            let (usable, pending) = self.pathState.withLock { s in
+                defer { s.pendingReason = nil }
+                return (s.monitor?.currentPath.status == .satisfied, s.pendingReason)
+            }
+            guard usable, let session = self.currentSession.withLock({ $0 }) else { return }
+            session.networkChanged(reason: pending ?? reason)
+        }
+        pathState.withLock { s in
+            s.debounce?.cancel()
+            s.debounce = timer
+            // Waking usually brings path updates too; they belong to the wake.
+            if s.pendingReason != "Ruhezustand" { s.pendingReason = reason }
+        }
+        timer.resume()
     }
 
     private func handle(_ event: TunnelSession.Event) {
@@ -76,7 +215,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             TunnelRegistry.shared.setReasserting(false)
             reasserting = false
         case .ended(let error):
-            logger.error("Tunnel unerwartet beendet: \(error?.localizedDescription ?? "-", privacy: .public)")
+            logger.error("Tunnel beendet: \(error?.localizedDescription ?? "-", privacy: .public)")
+            if error == .authenticationFailed(retried: true), let session = currentSession.withLock({ $0 }) {
+                TunnelRegistry.shared.lockOut(session.connectionID)
+            }
+            stopPathMonitor()
             cancelTunnelWithError(error ?? TunnelError.connectionFailed(String(localized: "Verbindung beendet")))
         }
     }

@@ -1,0 +1,172 @@
+import Foundation
+import LocalAuthentication
+import Testing
+@testable import FactorVPN
+
+struct SecretPayloadTests {
+    @Test func roundTrip() throws {
+        let profile = Data("client\nremote vpn.example 1194\n".utf8)
+        let blob = SecretPayload.encode([.profile: profile, .password: Data("pässwort".utf8), .totpSecret: Data()])
+        let fields = try SecretPayload.decode(blob)
+        #expect(fields[.profile]?.withUnsafeBytes { Data($0) } == profile)
+        #expect(fields[.password]?.withUnsafeBytes { Data($0) } == Data("pässwort".utf8))
+        #expect(fields[.totpSecret]?.isEmpty == true)
+        #expect(fields[.keyPassphrase] == nil)
+    }
+
+    @Test(arguments: [
+        Data(),
+        Data("FVS2".utf8),
+        Data("FVS1".utf8) + Data([9, 0, 0, 0, 0]),          // unknown field
+        Data("FVS1".utf8) + Data([2, 0, 0, 0, 5, 1, 2]),    // length beyond end
+        Data("FVS1".utf8) + Data([2, 0, 0, 0, 0, 2, 0, 0, 0, 0]), // duplicate field
+    ])
+    func rejectsMalformed(_ blob: Data) {
+        #expect(throws: SecretPayload.DecodeError.self) { try SecretPayload.decode(blob) }
+    }
+
+    @Test func rejectsOversized() {
+        let blob = Data(count: SecretPayload.maxSize + 1)
+        #expect(throws: SecretPayload.DecodeError.tooLarge) { try SecretPayload.decode(blob) }
+    }
+
+    @Test func wipeZeroesAndEmptiesBuffers() {
+        let bytes = SecretBytes("geheim")
+        let secrets = SessionSecrets([.password: bytes])
+        #expect(!secrets.isWiped)
+        secrets.wipe()
+        #expect(secrets.isWiped && bytes.isWiped)
+        #expect(bytes.withUnsafeBytes { $0.allSatisfy { $0 == 0 } })
+        #expect(bytes.withNoCopyData { $0.length } == 0)
+    }
+}
+
+struct TOTPSecretTests {
+    @Test func base32FromSecretBytes() throws {
+        let fromBytes = try TOTP(base32: SecretBytes("jbsw y3dp-ehpk 3pxp"), parameters: TOTPParameters())
+        let fromText = try TOTP(base32Secret: "JBSWY3DPEHPK3PXP")
+        let date = Date(timeIntervalSince1970: 1_234_567_890)
+        #expect(fromBytes.code(at: date) == fromText.code(at: date))
+        #expect(throws: TOTPError.invalidBase32) { try TOTP(base32: SecretBytes("JBSW1"), parameters: TOTPParameters()) }
+    }
+
+    @Test func parsesOTPAuthURI() throws {
+        let uri = try TOTPURI.parse("otpauth://totp/Firma:benutzer?secret=JBSWY3DPEHPK3PXP&issuer=Firma&algorithm=SHA256&digits=8&period=60")
+        #expect(uri.secret == "JBSWY3DPEHPK3PXP")
+        #expect(uri.parameters == TOTPParameters(algorithm: .sha256, digits: 8, period: 60))
+        #expect(uri.label == "Firma:benutzer")
+        #expect(try TOTPURI.parse("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP").parameters == TOTPParameters())
+    }
+
+    @Test func rejectsBadOTPAuthURI() {
+        #expect(throws: TOTPURI.ParseError.notOTPAuth) { try TOTPURI.parse("https://totp/x?secret=JBSWY3DP") }
+        #expect(throws: TOTPURI.ParseError.notTOTP) { try TOTPURI.parse("otpauth://hotp/x?secret=JBSWY3DP&counter=1") }
+        #expect(throws: TOTPURI.ParseError.missingSecret) { try TOTPURI.parse("otpauth://totp/x") }
+        #expect(throws: TOTPURI.ParseError.unsupportedAlgorithm("MD5")) { try TOTPURI.parse("otpauth://totp/x?secret=JBSWY3DP&algorithm=MD5") }
+        #expect(throws: TOTPURI.ParseError.invalid(.unsupportedDigits(7))) { try TOTPURI.parse("otpauth://totp/x?secret=JBSWY3DP&digits=7") }
+    }
+
+    @Test func joinsPasswordAndCodeInBothOrders() {
+        let password = SecretBytes("pw")
+        #expect(CredentialJoin.combine(password: password, code: "123456", codeFirst: false) as Data == Data("pw123456".utf8))
+        #expect(CredentialJoin.combine(password: password, code: "123456", codeFirst: true) as Data == Data("123456pw".utf8))
+        password.wipe()
+        #expect(CredentialJoin.combine(password: password, code: "123456", codeFirst: false).length == 0)
+    }
+}
+
+struct RetryPolicyTests {
+    @Test func backoffGrowsToSixtySeconds() {
+        let delays = (1...10).map { RetryPolicy.backoffDelay(failedAttempts: $0) }
+        #expect(delays == [0, 0, 4, 8, 16, 32, 60, 60, 60, 60])
+        #expect(RetryPolicy.onDemandDelay(previousFailures: 0) == 0)
+        #expect(RetryPolicy.onDemandDelay(previousFailures: 1) == 4)
+        #expect(RetryPolicy.onDemandDelay(previousFailures: 20) == 60)
+    }
+
+    @Test func onlyStageAlwaysAsksOnReconnect() {
+        #expect(CredentialPolicy.always.requiresAuthenticationToReconnect)
+        #expect(!CredentialPolicy.onConnect.requiresAuthenticationToReconnect)
+        #expect(!CredentialPolicy.never.requiresAuthenticationToReconnect)
+    }
+
+    @Test(arguments: [
+        ("client\nremote a 1194\n<ca>\nx\n</ca>\n", false),
+        ("client\n<cert>\nx\n</cert>\n", true),
+        ("client\n  CERT client.crt\n", true),
+        ("client\npkcs12 id.p12\n", true),
+        ("client\n# <cert> nur ein Kommentar? Nein: Zeilenanfang ist #\n", false),
+        ("client\nca ca.crt\nverify-x509-name cert-server name\n", false),
+    ])
+    func detectsClientCertificate(_ profile: String, _ expected: Bool) {
+        let bytes = Array(profile.utf8)
+        #expect(bytes.withUnsafeBytes(ProfileScan.hasClientCertificate) == expected)
+    }
+}
+
+@MainActor
+struct SettingsGuardTests {
+    final class Clock: @unchecked Sendable {
+        var now = Date(timeIntervalSince1970: 1_000_000)
+    }
+
+    struct FakeAuthenticator: OwnerAuthenticator {
+        let succeeds: Bool
+        let calls: Calls
+        final class Calls: @unchecked Sendable { var count = 0 }
+        func authenticate(reason: String) async throws -> LAContext {
+            calls.count += 1
+            guard succeeds else { throw LAError(.userCancel) }
+            return LAContext()
+        }
+    }
+
+    private func makeGuard(succeeds: Bool = true) -> (SettingsGuard, Clock, FakeAuthenticator.Calls) {
+        let defaults = UserDefaults(suiteName: "SettingsGuardTests-\(UUID().uuidString)")!
+        let clock = Clock()
+        let calls = FakeAuthenticator.Calls()
+        let guardian = SettingsGuard(defaults: defaults, authenticator: FakeAuthenticator(succeeds: succeeds, calls: calls),
+                                     now: { clock.now }, observeSystem: false)
+        return (guardian, clock, calls)
+    }
+
+    @Test func protectedByDefaultForFiveMinutes() async {
+        let (guardian, clock, calls) = makeGuard()
+        #expect(guardian.isProtected && !guardian.isUnlocked && guardian.unlockDuration == .fiveMinutes)
+        #expect(await guardian.authorize(reason: "x"))
+        #expect(guardian.isUnlocked)
+        clock.now += 299
+        #expect(await guardian.authorize(reason: "x") && calls.count == 1)
+        clock.now += 2
+        #expect(!guardian.isUnlocked)
+        #expect(await guardian.authorize(reason: "x") && calls.count == 2)
+    }
+
+    @Test func locksOnEventAndWithImmediately() async {
+        let (guardian, clock, calls) = makeGuard()
+        _ = await guardian.authorize(reason: "x")
+        guardian.lock(reason: "Bildschirmsperre")
+        #expect(!guardian.isUnlocked)
+        await guardian.setUnlockDuration(.immediately)
+        #expect(guardian.unlockDuration == .immediately && !guardian.isUnlocked)
+        _ = await guardian.authorize(reason: "x")
+        clock.now += 0.1
+        #expect(!guardian.isUnlocked && calls.count == 3)
+    }
+
+    @Test func failedAuthenticationKeepsLock() async {
+        let (guardian, _, _) = makeGuard(succeeds: false)
+        #expect(!(await guardian.authorize(reason: "x")))
+        await guardian.setProtected(false)
+        #expect(guardian.isProtected)
+    }
+
+    @Test func switchingOffNeedsAuthenticationEvenWhenUnlocked() async {
+        let (guardian, _, calls) = makeGuard()
+        _ = await guardian.authorize(reason: "x")
+        await guardian.setProtected(false)
+        #expect(!guardian.isProtected && guardian.isUnlocked && calls.count == 2)
+        await guardian.setProtected(true)
+        #expect(guardian.isProtected && !guardian.isUnlocked)
+    }
+}

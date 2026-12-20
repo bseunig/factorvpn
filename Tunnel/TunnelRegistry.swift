@@ -9,12 +9,54 @@ nonisolated final class TunnelRegistry: Sendable {
         var session: TunnelSession?
         var reasserting = false
         var disconnecting = false
+        /// Connections whose login was rejected twice; On-Demand must not retry them (SPEC 4.4).
+        var lockedOut: Set<String> = []
+        /// Failed On-Demand starts in a row. macOS restarts at once after each failure, so the
+        /// growing wait of SPEC 4.4 has to span sessions.
+        var onDemandFailures: [String: Int] = [:]
     }
 
     private let state = Mutex(State())
 
     func activate(_ session: TunnelSession) {
-        state.withLock { $0 = State(session: session) }
+        state.withLock { s in
+            s.session = session
+            s.reasserting = false
+            s.disconnecting = false
+        }
+    }
+
+    func lockOut(_ connectionID: String) {
+        state.withLock { _ = $0.lockedOut.insert(connectionID) }
+    }
+
+    /// A new handover from the app is a deliberate new attempt.
+    func clearLockOut(_ connectionID: String) {
+        state.withLock { s in
+            s.lockedOut.remove(connectionID)
+            s.onDemandFailures[connectionID] = nil
+        }
+    }
+
+    func onDemandFailures(_ connectionID: String) -> Int {
+        state.withLock { $0.onDemandFailures[connectionID] ?? 0 }
+    }
+
+    func recordOnDemandResult(_ connectionID: String, succeeded: Bool) {
+        state.withLock { s in
+            s.onDemandFailures[connectionID] = succeeded ? nil : (s.onDemandFailures[connectionID] ?? 0) + 1
+        }
+    }
+
+    func isLockedOut(_ connectionID: String) -> Bool {
+        state.withLock { $0.lockedOut.contains(connectionID) }
+    }
+
+    func diagnostics() -> DiagnosticsInfo {
+        let session = state.withLock { $0.session }
+        return DiagnosticsInfo(pendingHandovers: SessionStore.shared.count,
+                               activeSessions: session == nil ? 0 : 1,
+                               sessionsHoldingSecrets: session?.holdsSecrets == true ? 1 : 0)
     }
 
     func setReasserting(_ value: Bool) {
@@ -27,7 +69,11 @@ nonisolated final class TunnelRegistry: Sendable {
 
     func clear(_ session: TunnelSession) {
         state.withLock { s in
-            if s.session === session { s = State() }
+            if s.session === session {
+                s.session = nil
+                s.reasserting = false
+                s.disconnecting = false
+            }
         }
     }
 

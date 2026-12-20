@@ -6,6 +6,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Called by the core on its own thread for every handshake that sends a password.
 typedef NSString *_Nonnull (^OVPNPasswordProvider)(void) NS_SWIFT_SENDABLE;
+/// Like OVPNPasswordProvider, but as bytes (UTF-8). The bridge copies them and
+/// overwrites the buffer afterwards (NSMutableData is not bridged to Data, so Swift makes no copy).
+typedef NSMutableData *_Nonnull (^OVPNPasswordDataProvider)(void) NS_SWIFT_SENDABLE;
 
 NS_SWIFT_SENDABLE
 @interface OVPNEvent : NSObject
@@ -23,12 +26,16 @@ typedef void (^OVPNLogHandler)(NSString *line) NS_SWIFT_SENDABLE;
 NS_SWIFT_SENDABLE
 @interface OVPNConfiguration : NSObject
 @property (nonatomic, copy) NSString *content;
+/// Profile as UTF-8 bytes; replaces `content` when set. Not copied: keep it alive until apply returns.
+@property (nonatomic, strong, nullable) NSData *profileData;
+/// Passphrase of an encrypted private key, UTF-8; same lifetime rule as `profileData`.
+@property (nonatomic, strong, nullable) NSData *privateKeyPassword;
 @property (nonatomic, copy) NSString *guiVersion;
 /// AES-CBC with HMAC for older servers (SPEC 6, "Kompatibel"). Off by default.
 @property (nonatomic) BOOL allowNonPreferredDataCiphers;
 /// Needed for profiles without a client certificate, else the core asks for external PKI.
 @property (nonatomic) BOOL disableClientCertificate;
-/// 0 means the core default.
+/// Seconds; 0 retries forever.
 @property (nonatomic) NSInteger connectTimeout;
 @end
 
@@ -114,9 +121,14 @@ NS_SWIFT_SENDABLE
 - (nullable OVPNStatus *)provideUsername:(NSString *)username password:(NSString *)password;
 /// The provider is asked for a fresh password on every handshake.
 - (nullable OVPNStatus *)provideUsername:(NSString *)username passwordProvider:(OVPNPasswordProvider)provider;
+- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordData:(NSData *)password;
+- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordDataProvider:(OVPNPasswordDataProvider)provider;
 - (OVPNStatus *)connect;
 - (void)stop;
 - (void)reconnectAfter:(NSInteger)seconds;
+/// Stops the current attempt and waits; `resume` starts a new one. Thread-safe.
+- (void)pauseWithReason:(NSString *)reason;
+- (void)resume;
 /// Packet tunnel mode (OPENVPN_EXTERNAL_TUN_FACTORY). Set both before `connect`.
 - (void)setSettingsHandler:(OVPNSettingsHandler)settingsHandler packetWriter:(OVPNPacketWriter)packetWriter;
 /// Packets read from the tunnel interface; may be called from any thread.

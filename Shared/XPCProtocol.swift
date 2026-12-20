@@ -1,28 +1,48 @@
 import Foundation
 
 /// The only method on the wire. Payloads are opaque `Data` so that NSXPC never has to
-/// decode foreign object graphs; the typed protocol lives in `XPCCodec`.
+/// decode foreign object graphs; the typed protocol lives in `XPCCodec`. Secrets travel in
+/// `secrets` as a `SecretPayload`, never in the JSON, so the extension can overwrite them.
 /// The explicit Objective-C name keeps the protocol identical across modules.
 @objc(FVTunnelXPCProtocol)
 nonisolated protocol TunnelXPCProtocol {
-    func handle(_ request: Data, reply: @escaping @Sendable (Data) -> Void)
+    func handle(_ request: Data, secrets: Data?, reply: @escaping @Sendable (Data) -> Void)
 }
 
 nonisolated enum XPCWire {
     /// Raised whenever request or response shapes change. App and extension must match.
-    static let protocolVersion = 2
+    static let protocolVersion = 3
+    static let maxMessageSize = 64 * 1024
     /// Profiles embed certificates and keys; 256 KiB leaves room without inviting abuse.
-    static let maxMessageSize = 256 * 1024
+    static let maxSecretsSize = SecretPayload.maxSize
     /// One-time tokens from `prepareSession` expire after this many seconds (SPEC 5.2).
     static let sessionTokenLifetime: TimeInterval = 30
     static let tokenOptionKey = "token"
+    /// Key in providerConfiguration; the only value stored there (SPEC 5.1).
+    static let connectionIDKey = "connectionID"
 }
 
 nonisolated enum XPCRequest: Codable, Sendable, Equatable {
     case ping
-    /// Hands over profile and credentials; answered with a one-time token for `startVPNTunnel(options:)`.
+    /// Hands over the session (secrets alongside); answered with a one-time token for `startVPNTunnel(options:)`.
     case prepareSession(SessionRequest)
     case status
+    /// On-Demand copy in the System keychain, written by the extension (SPEC 5.4). Secrets alongside.
+    case saveOnDemandCopy(SessionRequest)
+    case deleteOnDemandCopy(connectionID: String)
+    case onDemandCopyExists(connectionID: String)
+    /// Counts only, for the acceptance tests: what the extension still holds.
+    case diagnostics
+}
+
+/// When the app asks for Touch ID or the password (SPEC 5.2).
+nonisolated enum CredentialPolicy: String, Codable, Sendable, CaseIterable {
+    case never
+    case onConnect
+    case always
+
+    /// After a lost connection the extension must not reuse the credentials.
+    var requiresAuthenticationToReconnect: Bool { self == .always }
 }
 
 nonisolated enum AuthMode: String, Codable, Sendable, CaseIterable {
@@ -32,18 +52,22 @@ nonisolated enum AuthMode: String, Codable, Sendable, CaseIterable {
     case certificateOnly
 }
 
-nonisolated struct SessionRequest: Codable, Sendable, Equatable, CustomStringConvertible {
+/// Everything about a session except its secrets.
+nonisolated struct SessionRequest: Codable, Sendable, Equatable {
     var connectionID: String
-    var profile: String
     var username: String
-    var password: String
-    var totpSecret: String?
     var authMode: AuthMode
-    var allowCompatibilityCiphers: Bool
+    var totp = TOTPParameters()
+    var policy: CredentialPolicy = .onConnect
+    var allowCompatibilityCiphers = false
 
-    var description: String {
-        "SessionRequest(\(connectionID), \(authMode.rawValue), profile \(profile.utf8.count) bytes)"
-    }
+    var usesTOTP: Bool { authMode == .passwordCode || authMode == .codePassword }
+}
+
+nonisolated struct DiagnosticsInfo: Codable, Sendable, Equatable {
+    var pendingHandovers: Int
+    var activeSessions: Int
+    var sessionsHoldingSecrets: Int
 }
 
 nonisolated struct TunnelStatus: Codable, Sendable, Equatable {
@@ -84,12 +108,16 @@ nonisolated enum XPCFailure: Codable, Sendable, Equatable, Error {
     case malformedMessage
     case internalError
     case invalidSession(String)
+    case notPermitted
 }
 
 nonisolated enum XPCResponse: Codable, Sendable, Equatable {
     case pong(PongInfo)
+    case ok
     case sessionToken(String)
     case status(TunnelStatus)
+    case flag(Bool)
+    case diagnostics(DiagnosticsInfo)
     case failure(XPCFailure)
 }
 
@@ -125,4 +153,13 @@ nonisolated enum XPCCodec {
         guard let envelope = try? decoder.decode(XPCEnvelope<Body>.self, from: data) else { throw .malformedMessage }
         return envelope.body
     }
+}
+
+/// Error codes of the extension that the app reacts to (fetchLastDisconnectError).
+nonisolated enum TunnelErrorCode {
+    static let domain = "dev.seunig.FactorVPN.Tunnel"
+    static let noValidToken = 1
+    static let authenticationFailed = 7
+    static let reauthenticationRequired = 10
+    static let authenticationLockedOut = 12
 }

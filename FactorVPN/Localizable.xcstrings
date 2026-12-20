@@ -1,6 +1,21 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
+    "1 Minute" : {
+
+    },
+    "5 Minuten" : {
+
+    },
+    "15 Minuten" : {
+
+    },
+    "Abbrechen" : {
+
+    },
+    "Abfrage" : {
+
+    },
     "Aktiv" : {
 
     },
@@ -10,10 +25,16 @@
     "Ältere Datenverschlüsselung erlauben" : {
 
     },
+    "Änderungen schützen" : {
+
+    },
     "Anfrage läuft …" : {
 
     },
     "Anmeldung" : {
+
+    },
+    "Anmeldung abgebrochen" : {
 
     },
     "Antwort von Build %@, Benutzer-ID %u" : {
@@ -39,6 +60,9 @@
     "Auswählen …" : {
 
     },
+    "Beim Verbinden" : {
+
+    },
     "Benutzername" : {
 
     },
@@ -60,10 +84,34 @@
     "Debug" : {
 
     },
+    "Den Schutz der Einstellungen ausschalten" : {
+
+    },
+    "Die Abfragestufe ändern" : {
+
+    },
+    "Die Abfragestufe der Verbindung ändern" : {
+
+    },
+    "Die Dauer der Freigabe ändern" : {
+
+    },
+    "Die Verbindung ändern" : {
+
+    },
+    "Die Verbindung löschen" : {
+
+    },
     "Dienstname der Extension nicht gefunden" : {
 
     },
     "Ein anderer Benutzer dieses Macs ist verbunden." : {
+
+    },
+    "Einschalten" : {
+
+    },
+    "Einstellungen" : {
 
     },
     "Empfangen / gesendet" : {
@@ -81,10 +129,31 @@
     "Fehler: %@" : {
 
     },
+    "Freigabe gilt" : {
+
+    },
     "Freigabe in den Systemeinstellungen nötig" : {
 
     },
+    "Freigegeben" : {
+
+    },
+    "Für On-Demand legt FactorVPN eine Kopie der Zugangsdaten im System-Schlüsselbund ab, die nur die Netzwerkerweiterung lesen kann. Sie wird gelöscht, wenn Sie On-Demand ausschalten, die Abfragestufe ändern oder die Verbindung löschen." : {
+
+    },
+    "Gespeicherte Verbindung" : {
+
+    },
+    "Gesperrt" : {
+
+    },
     "Getrennt" : {
+
+    },
+    "Im Schlüsselbund sichern" : {
+
+    },
+    "Immer" : {
 
     },
     "Installation" : {
@@ -96,19 +165,52 @@
     "IPv6 im Tunnel" : {
 
     },
+    "keine" : {
+
+    },
+    "Keine Abfrage" : {
+
+    },
     "Keine Antwort: %@" : {
 
     },
     "Keine Konfiguration" : {
 
     },
+    "Keine Verbindung gespeichert." : {
+
+    },
     "Keines gewählt" : {
+
+    },
+    "Kopie für On-Demand" : {
+
+    },
+    "Löschen" : {
+
+    },
+    "Mit „%@“ verbinden" : {
+
+    },
+    "Neue Anmeldung nach dem Entsperren." : {
 
     },
     "Nicht im Programme-Ordner" : {
 
     },
     "Nur Zertifikat" : {
+
+    },
+    "On-Demand (Debug)" : {
+
+    },
+    "On-Demand einschalten" : {
+
+    },
+    "On-Demand einschalten?" : {
+
+    },
+    "On-Demand ist nur mit der Stufe „Keine Abfrage“ möglich." : {
 
     },
     "Ort" : {
@@ -129,7 +231,19 @@
     "Programme-Ordner" : {
 
     },
+    "Schlüsselbund: %@" : {
+
+    },
+    "Schutz" : {
+
+    },
     "Server" : {
+
+    },
+    "Sofort wieder sperren" : {
+
+    },
+    "Speichern fehlgeschlagen: %@" : {
 
     },
     "Status" : {
@@ -169,6 +283,9 @@
 
     },
     "Verbunden seit" : {
+
+    },
+    "vorhanden" : {
 
     },
     "VPN-Konfiguration anlegen" : {

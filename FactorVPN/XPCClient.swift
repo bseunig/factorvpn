@@ -24,13 +24,19 @@ nonisolated struct XPCClient: Sendable {
         return XPCClient(serviceName: name)
     }
 
-    func send(_ request: XPCRequest) async throws(XPCClientError) -> XPCResponse {
+    /// `secrets` is a SecretPayload; it never goes into the JSON of the request.
+    func send(_ request: XPCRequest, secrets: Data? = nil) async throws(XPCClientError) -> XPCResponse {
         let payload: Data
         do {
             payload = try XPCCodec.encode(request)
         } catch {
             throw .remote(error)
         }
+        return try await sendEncoded(payload, secrets: secrets)
+    }
+
+    /// Without the client's own size check; the XPC probe uses it to send oversized messages.
+    func sendEncoded(_ payload: Data, secrets: Data?) async throws(XPCClientError) -> XPCResponse {
         let result: Result<Data, XPCClientError> = await withCheckedContinuation { continuation in
             let connection = NSXPCConnection(machServiceName: serviceName, options: .privileged)
             let once = ResumeOnce(continuation, connection: connection)
@@ -46,7 +52,7 @@ nonisolated struct XPCClient: Sendable {
                 once.resume(.failure(.connectionFailed("proxy")))
                 return
             }
-            service.handle(payload) { reply in
+            service.handle(payload, secrets: secrets) { reply in
                 once.resume(.success(reply))
             }
             Task {

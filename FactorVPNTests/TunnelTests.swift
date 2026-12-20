@@ -74,42 +74,66 @@ struct TunnelNetworkPlanTests {
 }
 
 struct SessionStoreTests {
-    private let request = SessionRequest(connectionID: "c", profile: "client", username: "u", password: "p",
-                                         totpSecret: nil, authMode: .passwordOnly, allowCompatibilityCiphers: false)
+    private let request = SessionRequest(connectionID: "c", username: "u", authMode: .passwordOnly)
+
+    private func secrets() -> SessionSecrets {
+        SessionSecrets([.profile: SecretBytes("client"), .password: SecretBytes("p")])
+    }
 
     @Test func tokenWorksOnce() {
         let store = SessionStore()
-        let token = store.store(request, ownerUserID: 501)
+        let token = store.store(request, secrets: secrets(), ownerUserID: 501)
         #expect(store.redeem(token)?.ownerUserID == 501)
         #expect(store.redeem(token) == nil)
     }
 
-    @Test func tokenExpiresAfterThirtySeconds() {
+    @Test func tokenExpiresAfterThirtySecondsAndIsWiped() {
         let store = SessionStore()
         let start = Date.now
-        let token = store.store(request, ownerUserID: 501, now: start)
+        let expired = secrets()
+        let token = store.store(request, secrets: expired, ownerUserID: 501, now: start)
         #expect(store.redeem(token, now: start.addingTimeInterval(30.5)) == nil)
-        let fresh = store.store(request, ownerUserID: 501, now: start)
+        #expect(expired.isWiped)
+        let fresh = store.store(request, secrets: secrets(), ownerUserID: 501, now: start)
         #expect(store.redeem(fresh, now: start.addingTimeInterval(29)) != nil)
     }
 
     @Test func newHandoverReplacesOlderOneOfSameUser() {
         let store = SessionStore()
-        let first = store.store(request, ownerUserID: 501)
-        let other = store.store(request, ownerUserID: 502)
-        let second = store.store(request, ownerUserID: 501)
+        let older = secrets()
+        let first = store.store(request, secrets: older, ownerUserID: 501)
+        let other = store.store(request, secrets: secrets(), ownerUserID: 502)
+        let second = store.store(request, secrets: secrets(), ownerUserID: 501)
+        #expect(older.isWiped)
         #expect(store.redeem(first) == nil)
         #expect(store.redeem(other) != nil)
         #expect(store.redeem(second) != nil)
         #expect(first != second && first.count >= 40)
     }
 
-    @Test func requestDescriptionHidesSecrets() {
-        var request = request
-        request.password = "geheim-123"
-        request.totpSecret = "JBSWY3DPEHPK3PXP"
-        let text = String(describing: request)
-        #expect(!text.contains("geheim-123") && !text.contains("JBSWY3DPEHPK3PXP"))
+    @Test func discardAllWipesPendingHandovers() {
+        let store = SessionStore()
+        let pending = secrets()
+        _ = store.store(request, secrets: pending, ownerUserID: 501)
+        #expect(store.count == 1)
+        store.discardAll()
+        #expect(store.count == 0 && pending.isWiped)
+    }
+
+    @Test func requestCarriesNoSecrets() throws {
+        let json = try JSONEncoder().encode(XPCRequest.prepareSession(request))
+        let object = try #require(JSONSerialization.jsonObject(with: json) as? [String: Any])
+        let keys = Self.allKeys(object)
+        #expect(keys.isDisjoint(with: ["password", "profile", "totpSecret", "secret", "keyPassphrase"]))
+        #expect(keys.contains("username"))
+    }
+
+    private static func allKeys(_ value: Any) -> Set<String> {
+        if let dictionary = value as? [String: Any] {
+            return Set(dictionary.keys).union(dictionary.values.flatMap { allKeys($0) })
+        }
+        if let array = value as? [Any] { return Set(array.flatMap { allKeys($0) }) }
+        return []
     }
 
     @Test func statusRedactionKeepsOnlyState() {

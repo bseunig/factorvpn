@@ -2,8 +2,9 @@ import Foundation
 import os
 import Synchronization
 
-/// One OpenVPN session in the extension: runs the core on its own thread (connect() blocks, SPEC 3.7)
-/// and reports to the provider. The extension process outlives sessions, so nothing here is global.
+/// One OpenVPN session in the extension. Each attempt gets its own core client, which runs on its
+/// own thread because connect() blocks (SPEC 3.7). The extension process outlives sessions, so the
+/// secrets are overwritten when the session ends (SPEC 5.2).
 nonisolated final class TunnelSession: Sendable {
     enum Event: Sendable {
         case reconnecting
@@ -17,18 +18,29 @@ nonisolated final class TunnelSession: Sendable {
 
     let connectionID: String
     let ownerUserID: uid_t
-    private let client: OVPNClient
+    let request: SessionRequest
+    private let secrets: SessionSecrets
+    private let totp: TOTP?
+    private let applySettings: SettingsApplier
+    private let writePacket: PacketWriter
     private let onEvent: @Sendable (Event) -> Void
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "session")
+    private let queue = DispatchQueue(label: "dev.seunig.FactorVPN.session")
 
     private struct State {
+        var client: OVPNClient?
         var connected = false
         var everConnected = false
         var stopping = false
         var finished = false
+        var paused = false
         var connectedSince: Date?
         var lastError: TunnelError?
+        var attemptAuthFailed = false
+        var authRetryUsed = false
+        var failedAttempts = 0
         var startContinuation: CheckedContinuation<Void, any Error>?
+        var timers: [DispatchSourceTimer] = []
     }
 
     private let state = Mutex(State())
@@ -38,17 +50,136 @@ nonisolated final class TunnelSession: Sendable {
          applySettings: @escaping SettingsApplier,
          writePacket: @escaping PacketWriter,
          onEvent: @escaping @Sendable (Event) -> Void) throws(TunnelError) {
-        let request = handover.request
+        request = handover.request
         connectionID = request.connectionID
         ownerUserID = handover.ownerUserID
+        secrets = handover.secrets
+        self.applySettings = applySettings
+        self.writePacket = writePacket
         self.onEvent = onEvent
+        if request.usesTOTP {
+            do {
+                totp = try TOTP(base32: secrets.totpSecret, parameters: request.totp)
+            } catch {
+                secrets.wipe()
+                throw .invalidTOTPSecret
+            }
+        } else {
+            totp = nil
+        }
+    }
 
+    /// Starts the first attempt and returns once the tunnel is connected, or throws why it is not.
+    func start() async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            state.withLock { $0.startContinuation = continuation }
+            startAttempt()
+        }
+    }
+
+    func stop() {
+        let (client, alreadyFinished) = state.withLock { s -> (OVPNClient?, Bool) in
+            s.stopping = true
+            cancelTimers(&s)
+            return (s.client, s.finished)
+        }
+        guard !alreadyFinished else { return }
+        if let client {
+            client.stop()
+            if finishedSignal.wait(timeout: .now() + 10) == .timedOut {
+                logger.error("Core endet nach stop() nicht innerhalb von 10 s")
+            }
+        } else {
+            // Between attempts (waiting for the next code window): nothing runs.
+            finish(nil)
+        }
+    }
+
+    func receive(_ packets: [Data]) {
+        state.withLock { $0.client }?.receivePackets(packets)
+    }
+
+    /// Wake or a changed network: build the connection anew (SPEC 9).
+    func networkChanged(reason: String) {
+        let (client, wasConnected, everConnected) = state.withLock { ($0.client, $0.connected, $0.everConnected) }
+        guard everConnected, let client else { return }
+        if request.policy.requiresAuthenticationToReconnect {
+            logger.notice("Neuverbinden nach \(reason, privacy: .public) verlangt eine neue Anmeldung (Stufe Immer)")
+            endForReauthentication()
+            return
+        }
+        logger.notice("Neuverbinden nach \(reason, privacy: .public)")
+        let wasPaused = state.withLock { s -> Bool in
+            s.connected = false
+            s.failedAttempts = 0
+            defer { s.paused = false }
+            return s.paused
+        }
+        if wasConnected { onEvent(.reconnecting) }
+        if wasPaused { client.resume() } else { client.reconnect(after: 0) }
+    }
+
+    var isActive: Bool {
+        state.withLock { !$0.finished && !$0.stopping }
+    }
+
+    var holdsSecrets: Bool { !secrets.isWiped }
+
+    func status() -> TunnelStatus {
+        let (connected, since, error, client) = state.withLock { ($0.connected, $0.connectedSince, $0.lastError, $0.client) }
+        var status = TunnelStatus(state: connected ? .connected : .connecting, ownedByCaller: true)
+        status.connectionID = connectionID
+        status.connectedSince = since
+        status.lastError = error?.localizedDescription
+        if connected, let info = client?.connectionInfo() {
+            status.vpnIPv4 = info.vpnIPv4.isEmpty ? nil : info.vpnIPv4
+            status.vpnIPv6 = info.vpnIPv6.isEmpty ? nil : info.vpnIPv6
+            status.server = info.serverHost
+            status.serverProtocol = info.serverProtocol
+            status.bytesIn = info.bytesIn
+            status.bytesOut = info.bytesOut
+        }
+        return status
+    }
+
+    // MARK: - Attempts
+
+    private func startAttempt() {
+        let client: OVPNClient
+        do {
+            client = try makeClient()
+        } catch {
+            state.withLock { $0.lastError = error }
+            finish(error)
+            return
+        }
+        let proceed = state.withLock { s -> Bool in
+            guard !s.stopping else { return false }
+            s.client = client
+            s.attemptAuthFailed = false
+            s.paused = false
+            if !s.everConnected { armInitialTimeout(&s) }
+            return true
+        }
+        guard proceed else {
+            finish(nil)
+            return
+        }
+        Thread.detachNewThread { [self] in
+            let status = client.connect()
+            attemptEnded(status)
+        }
+    }
+
+    private func makeClient() throws(TunnelError) -> OVPNClient {
+        let coreLogger = Logger(subsystem: Identifiers.logSubsystem, category: "core")
         let box = WeakSessionBox()
-        let logger = Logger(subsystem: Identifiers.logSubsystem, category: "core")
-        client = OVPNClient(
+        let client = OVPNClient(
             eventHandler: { event in box.session?.handle(event) },
-            logHandler: { line in logger.info("\(line, privacy: .private)") })
-        let sessionLogger = Logger(subsystem: Identifiers.logSubsystem, category: "session")
+            logHandler: { line in coreLogger.info("\(line, privacy: .private)") })
+        box.session = self
+        let sessionLogger = logger
+        let applySettings = self.applySettings
         client.setSettingsHandler({ settings, completion in
             let plan = TunnelNetworkPlan(settings)
             Task {
@@ -64,64 +195,46 @@ nonisolated final class TunnelSession: Sendable {
         }, packetWriter: writePacket)
 
         let configuration = OVPNConfiguration()
-        configuration.content = request.profile
         configuration.guiVersion = "FactorVPN \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")"
         configuration.allowNonPreferredDataCiphers = request.allowCompatibilityCiphers
-        configuration.disableClientCertificate = !Self.profileHasClientCertificate(request.profile)
-        configuration.connectTimeout = 30
-        let info = client.apply(configuration)
-        if info.isError { throw .profileRejected(info.message) }
-
-        try Self.provideCredentials(request, to: client)
-        box.session = self
-    }
-
-    /// Starts the core and returns once the tunnel is connected, or throws why it is not.
-    func start() async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            state.withLock { $0.startContinuation = continuation }
-            Thread.detachNewThread { [self] in
-                let status = client.connect()
-                connectReturned(status)
+        configuration.disableClientCertificate = !secrets.profile.withUnsafeBytes(ProfileScan.hasClientCertificate)
+        // Retries are ours: a fixed limit for the first connection, backoff afterwards.
+        configuration.connectTimeout = 0
+        let secrets = self.secrets
+        let info = secrets.profile.withNoCopyData { profile in
+            secrets.keyPassphrase.withNoCopyData { passphrase in
+                configuration.profileData = profile as Data
+                configuration.privateKeyPassword = passphrase.length > 0 ? passphrase as Data : nil
+                defer {
+                    configuration.profileData = nil
+                    configuration.privateKeyPassword = nil
+                }
+                return client.apply(configuration)
             }
         }
+        if info.isError { throw .profileRejected(info.message) }
+        try provideCredentials(to: client)
+        return client
     }
 
-    func stop() {
-        let alreadyFinished = state.withLock { s in
-            s.stopping = true
-            return s.finished
+    private func provideCredentials(to client: OVPNClient) throws(TunnelError) {
+        let result: OVPNStatus?
+        switch request.authMode {
+        case .certificateOnly:
+            return
+        case .passwordOnly:
+            result = secrets.password.withNoCopyData { client.provideUsername(request.username, passwordData: $0 as Data) }
+        case .passwordCode, .codePassword:
+            guard let totp else { throw .missingTOTPSecret }
+            let password = secrets.password
+            let codeFirst = request.authMode == .codePassword
+            // The code is computed at the moment of each handshake (SPEC 4.1). The bridge copies the
+            // returned buffer and overwrites it.
+            result = client.provideUsername(request.username, passwordDataProvider: {
+                CredentialJoin.combine(password: password, code: totp.code(), codeFirst: codeFirst)
+            })
         }
-        guard !alreadyFinished else { return }
-        client.stop()
-        if finishedSignal.wait(timeout: .now() + 10) == .timedOut {
-            logger.error("Core endet nach stop() nicht innerhalb von 10 s")
-        }
-    }
-
-    func receive(_ packets: [Data]) {
-        client.receivePackets(packets)
-    }
-
-    var isActive: Bool {
-        state.withLock { !$0.finished && !$0.stopping }
-    }
-
-    func status() -> TunnelStatus {
-        let (connected, since, error) = state.withLock { ($0.connected, $0.connectedSince, $0.lastError) }
-        var status = TunnelStatus(state: connected ? .connected : .connecting, ownedByCaller: true)
-        status.connectionID = connectionID
-        status.connectedSince = since
-        status.lastError = error?.localizedDescription
-        if connected, let info = client.connectionInfo() {
-            status.vpnIPv4 = info.vpnIPv4.isEmpty ? nil : info.vpnIPv4
-            status.vpnIPv6 = info.vpnIPv6.isEmpty ? nil : info.vpnIPv6
-            status.server = info.serverHost
-            status.serverProtocol = info.serverProtocol
-            status.bytesIn = info.bytesIn
-            status.bytesOut = info.bytesOut
-        }
-        return status
+        if let result { throw .credentialsRejected(result.message.isEmpty ? result.status : result.message) }
     }
 
     // MARK: - Core callbacks (core thread)
@@ -141,16 +254,35 @@ nonisolated final class TunnelSession: Sendable {
                 let before = s.everConnected
                 s.connected = true
                 s.everConnected = true
+                s.failedAttempts = 0
+                s.authRetryUsed = false
+                s.lastError = nil
                 if s.connectedSince == nil { s.connectedSince = .now }
+                cancelTimers(&s)
                 return (c, before)
             }
             continuation?.resume()
             if wasConnectedBefore { onEvent(.reconnected) }
         case "RECONNECTING":
-            state.withLock { $0.connected = false }
-            onEvent(.reconnecting)
+            let (everConnected, wasConnected, failed) = state.withLock { s in
+                let was = s.connected
+                s.connected = false
+                if !was { s.failedAttempts += 1 }
+                return (s.everConnected, was, s.failedAttempts)
+            }
+            if everConnected, request.policy.requiresAuthenticationToReconnect {
+                logger.notice("Verbindung verloren; die Stufe Immer verlangt eine neue Anmeldung")
+                endForReauthentication()
+                return
+            }
+            if wasConnected { onEvent(.reconnecting) }
+            let delay = RetryPolicy.backoffDelay(failedAttempts: failed)
+            if delay > 0 { pause(for: delay) }
         case "AUTH_FAILED":
-            state.withLock { $0.lastError = .authenticationFailed }
+            state.withLock { s in
+                s.attemptAuthFailed = true
+                s.lastError = .authenticationFailed(retried: s.authRetryUsed)
+            }
         default:
             if event.isFatal {
                 state.withLock { s in
@@ -160,58 +292,121 @@ nonisolated final class TunnelSession: Sendable {
         }
     }
 
-    private func connectReturned(_ status: OVPNStatus) {
-        let (continuation, everConnected, stopping, error) = state.withLock { s in
-            s.finished = true
+    private func attemptEnded(_ status: OVPNStatus) {
+        enum Next { case finish(TunnelError?), retryAuth(TimeInterval) }
+        let next = state.withLock { s -> Next in
             s.connected = false
+            s.client = nil
+            // Each attempt gets its own limit; the old timer must not stop the retry.
+            cancelTimers(&s)
+            if s.stopping { return .finish(nil) }
+            if s.attemptAuthFailed, let totp, !s.authRetryUsed, s.lastError != .reauthenticationRequired {
+                s.authRetryUsed = true
+                // Some servers reject a code that was already used; wait for the next window (SPEC 4.4).
+                return .retryAuth(Double(totp.remainingSeconds()) + 1)
+            }
             if s.lastError == nil, status.isError {
                 s.lastError = .connectionFailed(status.message.isEmpty ? status.status : status.message)
             }
-            let c = s.startContinuation
-            s.startContinuation = nil
-            return (c, s.everConnected, s.stopping, s.lastError)
+            return .finish(s.lastError ?? .connectionFailed(String(localized: "Verbindung beendet")))
         }
-        logger.notice("Core beendet (\(status.isError ? "Fehler" : "ohne Fehler", privacy: .public))")
-        finishedSignal.signal()
-        if let continuation {
-            continuation.resume(throwing: error ?? .connectionFailed(String(localized: "Verbindung beendet")))
-        } else if everConnected, !stopping {
-            onEvent(.ended(error))
+        switch next {
+        case .finish(let error):
+            finish(error)
+        case .retryAuth(let wait):
+            logger.notice("Code abgelehnt; ein weiterer Versuch in \(Int(wait), privacy: .public) s im nächsten Zeitfenster")
+            if !schedule(after: wait, { [self] in startAttempt() }) { finish(nil) }
         }
     }
 
     // MARK: - Helpers
 
-    private static func provideCredentials(_ request: SessionRequest, to client: OVPNClient) throws(TunnelError) {
-        let result: OVPNStatus?
-        switch request.authMode {
-        case .certificateOnly:
-            return
-        case .passwordOnly:
-            result = client.provideUsername(request.username, password: request.password)
-        case .passwordCode, .codePassword:
-            guard let secret = request.totpSecret, !secret.isEmpty else { throw .missingTOTPSecret }
-            let totp: TOTP
-            do {
-                totp = try TOTP(base32Secret: secret)
-            } catch {
-                throw .invalidTOTPSecret
+    private func pause(for delay: TimeInterval) {
+        guard let client = state.withLock({ s -> OVPNClient? in
+            guard !s.stopping, !s.paused else { return nil }
+            s.paused = true
+            return s.client
+        }) else { return }
+        logger.notice("Nächster Versuch in \(Int(delay), privacy: .public) s")
+        client.pause(withReason: "backoff")
+        _ = schedule(after: delay) { [self] in
+            let client = state.withLock { s -> OVPNClient? in
+                guard s.paused, !s.stopping else { return nil }
+                s.paused = false
+                return s.client
             }
-            let password = request.password
-            let codeFirst = request.authMode == .codePassword
-            // The code is computed at the moment of each handshake (SPEC 4.1).
-            result = client.provideUsername(request.username, passwordProvider: {
-                let code = totp.code()
-                return codeFirst ? code + password : password + code
-            })
+            client?.resume()
         }
-        if let result { throw .credentialsRejected(result.message.isEmpty ? result.status : result.message) }
     }
 
-    static func profileHasClientCertificate(_ profile: String) -> Bool {
-        profile.split(whereSeparator: \.isNewline).contains { line in
-            let trimmed = line.trimmingCharacters(in: .whitespaces).lowercased()
-            return trimmed.hasPrefix("<cert>") || trimmed.hasPrefix("cert ") || trimmed.hasPrefix("<pkcs12>") || trimmed.hasPrefix("pkcs12 ")
+    private func armInitialTimeout(_ s: inout State) {
+        let timer = makeTimer(after: RetryPolicy.initialConnectTimeout) { [self] in
+            let client = state.withLock { s -> OVPNClient? in
+                guard !s.everConnected, !s.stopping else { return nil }
+                if s.lastError == nil { s.lastError = .connectionTimeout }
+                return s.client
+            }
+            guard let client else { return }
+            logger.error("Keine Verbindung innerhalb von \(Int(RetryPolicy.initialConnectTimeout), privacy: .public) s")
+            client.stop()
+        }
+        s.timers.append(timer)
+    }
+
+    /// False if the session is already stopping.
+    private func schedule(after delay: TimeInterval, _ work: @escaping @Sendable () -> Void) -> Bool {
+        let timer = makeTimer(after: delay, work)
+        let accepted = state.withLock { s -> Bool in
+            guard !s.stopping else { return false }
+            s.timers.append(timer)
+            return true
+        }
+        if !accepted { timer.cancel() }
+        return accepted
+    }
+
+    /// Explicit small leeway: plain asyncAfter stretched long delays by several seconds.
+    private func makeTimer(after delay: TimeInterval, _ work: @escaping @Sendable () -> Void) -> DispatchSourceTimer {
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + delay, leeway: .milliseconds(200))
+        timer.setEventHandler(handler: work)
+        timer.resume()
+        return timer
+    }
+
+    private func cancelTimers(_ s: inout State) {
+        for timer in s.timers { timer.cancel() }
+        s.timers.removeAll()
+    }
+
+    private func endForReauthentication() {
+        let client = state.withLock { s -> OVPNClient? in
+            s.lastError = .reauthenticationRequired
+            cancelTimers(&s)
+            return s.client
+        }
+        secrets.wipe()
+        client?.stop()
+    }
+
+    private func finish(_ error: TunnelError?) {
+        let (continuation, everConnected, stopping, alreadyFinished) = state.withLock { s in
+            let already = s.finished
+            s.finished = true
+            s.client = nil
+            cancelTimers(&s)
+            let c = s.startContinuation
+            s.startContinuation = nil
+            return (c, s.everConnected, s.stopping, already)
+        }
+        guard !alreadyFinished else { return }
+        secrets.wipe()
+        logger.notice("Sitzung beendet, Zugangsdaten überschrieben")
+        finishedSignal.signal()
+        if let continuation {
+            continuation.resume(throwing: error ?? .connectionFailed(String(localized: "Verbindung beendet")))
+        } else if everConnected, !stopping {
+            onEvent(.ended(error))
         }
     }
 }
