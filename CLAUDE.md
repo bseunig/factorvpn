@@ -1,0 +1,63 @@
+# FactorVPN
+
+Nativer OpenVPN-Client für macOS 27 mit TOTP, verteilt per Developer ID. Die vollständige Spezifikation steht in [SPEC.md](SPEC.md); „MeinVPN“ dort heißt hier FactorVPN.
+
+## Arbeitsregeln (SPEC.md, Abschnitt 1)
+
+- Etappen aus SPEC.md Abschnitt 10 der Reihe nach. Nach jeder Etappe: bauen, Tests ausführen, committen, Abnahme melden, **anhalten**.
+- Nichts behaupten, was nicht ausgeführt wurde. Fehlgeschlagenes und Ungeprüftes ausdrücklich nennen.
+- Apple-APIs und Xcode-Verhalten in der aktuellen Dokumentation nachschlagen statt aus dem Gedächtnis.
+- Sparsam kommentieren: nur das Warum, wo es nicht offensichtlich ist.
+- Keine Geheimnisse in Repo, Logs, Testausgaben, Absturzberichten oder Prompts. Nie nach echten Zugangsdaten fragen; getestet wird gegen den Testserver.
+- Keine Drittanbieter-Pakete außer Sparkle und den für OpenVPN 3 Core nötigen. TOTP mit CryptoKit selbst.
+- Schritte, die nur der Benutzer erledigen kann (Apple-Anmeldung, Zertifikate, Profile, Freigabe von System Extension und VPN-Konfiguration, Touch ID), klar ansagen und darauf warten.
+- SIP und Gatekeeper bleiben an, beim Entwickeln und beim Nutzer.
+- Swift 6 mit strikter Nebenläufigkeit. Oberfläche auf Deutsch (Entwicklungssprache `de`), Texte über String Catalogs.
+
+## Aufbau
+
+| Ordner | Inhalt |
+| --- | --- |
+| `FactorVPN/` | App (SwiftUI, Standard-Isolation `MainActor`) |
+| `Tunnel/` | System Extension mit Packet Tunnel Provider (Standard-Isolation `nonisolated`) |
+| `Shared/` | in App und Extension: Kennungen, XPC-Protokoll |
+| `Config/` | `Base.xcconfig`; `BuildNumber.xcconfig` entsteht bei jedem Build und ist nicht im Repo |
+| `Scripts/` | Build-Nummer, Kopie nach `/Applications`, XPC-Prüfprogramm |
+| `Release/` | `release.sh` |
+
+Das Projekt nutzt das JSON-Format `project.xcproj`. Änderungen an Zielen, Gruppen und Build-Einstellungen mit `xcrun xcodeproj` (siehe `xcrun xcodeproj help`). Schemata liegen in `FactorVPN.xcodeproj/xcshareddata/xcschemes/`.
+
+Kennungen: App `dev.seunig.FactorVPN`, Extension `dev.seunig.FactorVPN.Tunnel`, App Group `V9PYQ4Z4R8.dev.seunig.FactorVPN`, `NEMachServiceName` = App Group + `.xpc.<Build-Nummer>`.
+
+## Befehle
+
+```sh
+# Bauen (Debug) und nach /Applications kopieren. Die Build-Pre-Action setzt eine neue Build-Nummer.
+xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
+  -destination 'platform=macOS' -derivedDataPath build/DerivedData -allowProvisioningUpdates build \
+  && Scripts/install-debug-build.sh
+
+# Unit-Tests
+xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
+  -destination 'platform=macOS' -derivedDataPath build/DerivedData -allowProvisioningUpdates test
+
+# String Catalogs mit neuen Texten füllen (xcodebuild build tut das nicht, Xcode selbst schon)
+xcodebuild -exportLocalizations -project FactorVPN.xcodeproj -localizationPath build/xcloc -exportLanguage de
+
+# XPC-Abnahme: falsch signierte Clients müssen abgewiesen werden (Extension muss aktiv sein)
+Scripts/xpc-probe.sh
+
+# Zustand der System Extension und Protokoll (in zsh /usr/bin/log, `log` ist dort ein Builtin)
+systemextensionsctl list
+/usr/bin/log show --last 15m --info --predicate 'subsystem == "dev.seunig.FactorVPN"'
+
+# Notarisierte Developer-ID-Fassung (braucht Developer-ID-Zertifikat und Notar-Profil FactorVPN-Notary)
+Release/release.sh [--install]
+```
+
+## Entwickeln mit der System Extension
+
+- Die App läuft nur aus `/Applications`. In Xcode kopiert die Pre-Action von „Run“ den Build dorthin und startet `/Applications/FactorVPN.app`. Das Kopieren hängt bewusst nicht am Build: Xcode baut im Hintergrund automatisch (Vorschau), und eine ausgetauschte App unter einem laufenden Prozess besteht die XPC-Signaturprüfung nicht mehr.
+- Die Build-Nummer stammt aus der Pre-Action des jeweils vorigen Builds (Xcode liest die xcconfig vor der Pre-Action). Sie ist trotzdem bei jedem Build neu, und nur darauf kommt es an.
+- Nach Änderungen an der Extension: bauen, in der App „Debug > Extension aktivieren“ (ersetzt die ältere Fassung). Entfernte Fassungen verschwinden erst nach einem Neustart.
+- Die Extension läuft als root und für den ganzen Mac. Debugger nur als root anhängen.

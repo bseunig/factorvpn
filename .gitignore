@@ -1,0 +1,6 @@
+.DS_Store
+xcuserdata/
+build/
+DerivedData/
+*.xcarchive
+Config/BuildNumber.xcconfig

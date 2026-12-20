@@ -1,0 +1,143 @@
+{
+  "sourceLanguage" : "de",
+  "strings" : {
+    "Aktiv" : {
+
+    },
+    "Aktivieren" : {
+
+    },
+    "Anfrage läuft …" : {
+
+    },
+    "Antwort von Build %@, Benutzer-ID %u" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Antwort von Build %1$@, Benutzer-ID %2$u"
+          }
+        }
+      }
+    },
+    "Antwort von Build %@, erwartet %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Antwort von Build %1$@, erwartet %2$@"
+          }
+        }
+      }
+    },
+    "Build" : {
+
+    },
+    "Deaktivieren" : {
+
+    },
+    "Deaktiviert" : {
+
+    },
+    "Debug" : {
+
+    },
+    "Dienstname der Extension nicht gefunden" : {
+
+    },
+    "Extension aktivieren" : {
+
+    },
+    "Extension deaktivieren" : {
+
+    },
+    "FactorVPN" : {
+
+    },
+    "Fehler: %@" : {
+
+    },
+    "Freigabe in den Systemeinstellungen nötig" : {
+
+    },
+    "Getrennt" : {
+
+    },
+    "Installation" : {
+
+    },
+    "Keine Antwort: %@" : {
+
+    },
+    "Keine Konfiguration" : {
+
+    },
+    "Konfiguration anlegen" : {
+
+    },
+    "Nicht im Programme-Ordner" : {
+
+    },
+    "Ort" : {
+
+    },
+    "Ping senden" : {
+
+    },
+    "Programme-Ordner" : {
+
+    },
+    "Starten" : {
+
+    },
+    "Status" : {
+
+    },
+    "Stoppen" : {
+
+    },
+    "System Extension" : {
+
+    },
+    "Testtunnel" : {
+
+    },
+    "Testtunnel starten" : {
+
+    },
+    "Testtunnel stoppen" : {
+
+    },
+    "Trennt …" : {
+
+    },
+    "Unbekannt" : {
+
+    },
+    "Verbindet …" : {
+
+    },
+    "Verbindet erneut …" : {
+
+    },
+    "Verbunden" : {
+
+    },
+    "VPN-Konfiguration anlegen" : {
+
+    },
+    "Wirksam nach Neustart" : {
+
+    },
+    "XPC" : {
+
+    },
+    "XPC-Ping senden" : {
+
+    },
+    "Zustand" : {
+
+    }
+  },
+  "version" : "1.0"
+}

@@ -1,0 +1,4 @@
+// Shared by all targets. CURRENT_PROJECT_VERSION is overwritten for every build by
+// Scripts/bump-build.sh (Xcode scheme pre-action); release.sh passes it explicitly.
+CURRENT_PROJECT_VERSION = 1
+#include? "BuildNumber.xcconfig"
