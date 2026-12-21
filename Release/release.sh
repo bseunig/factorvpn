@@ -25,10 +25,6 @@ readonly EXT_ID=dev.seunig.FactorVPN.Tunnel
 readonly ROOT=${0:A:h:h}
 readonly BUILD_NUMBER=${BUILD_NUMBER:-$(date +%s)}
 readonly NOTARY_PROFILE=${NOTARY_PROFILE:-FactorVPN-Notary}
-readonly OUT=$ROOT/build/release/${publish_build:-$BUILD_NUMBER}
-readonly APP=$OUT/export/$APP_NAME.app
-readonly EXT=$APP/Contents/Library/SystemExtensions/$EXT_ID.systemextension
-
 readonly REPO=bseunig/factorvpn
 readonly SPARKLE_ACCOUNT=FactorVPN
 
@@ -43,6 +39,9 @@ while (( $# )); do
   esac
   shift
 done
+readonly OUT=$ROOT/build/release/${publish_build:-$BUILD_NUMBER}
+readonly APP=$OUT/export/$APP_NAME.app
+readonly EXT=$APP/Contents/Library/SystemExtensions/$EXT_ID.systemextension
 
 step() { print -P "\n%B==> $*%b"; }
 fail() { print -u2 "FEHLER: $*"; exit 1; }
