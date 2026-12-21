@@ -1,5 +1,6 @@
 import Foundation
 import LocalAuthentication
+import NetworkExtension
 import Testing
 @testable import FactorVPN
 
@@ -122,6 +123,7 @@ struct SettingsGuardTests {
     }
 
     private func makeGuard(succeeds: Bool = true) -> (SettingsGuard, Clock, FakeAuthenticator.Calls) {
+        UserDefaults.removeStaleSuites(prefix: "SettingsGuardTests-")
         let defaults = UserDefaults(suiteName: "SettingsGuardTests-\(UUID().uuidString)")!
         let clock = Clock()
         let calls = FakeAuthenticator.Calls()
@@ -168,5 +170,65 @@ struct SettingsGuardTests {
         #expect(!guardian.isProtected && guardian.isUnlocked && calls.count == 2)
         await guardian.setProtected(true)
         #expect(guardian.isProtected && !guardian.isUnlocked)
+    }
+}
+
+/// SPEC 5.5 with the one system-wide VPN configuration: another user's tunnel is only shown as active.
+@MainActor
+struct OtherUserSessionTests {
+    @Test func otherUsersTunnelShowsNoConnectionOfThisUser() async {
+        let model = AppModel.simulation(connections: 3)
+        model.vpn.simulateOtherUserTunnel()
+        #expect(model.otherUserSession && model.configurationUsedByOtherUser)
+        #expect(model.activeConnectionID == nil)
+        for connection in model.library.connections {
+            #expect(model.state(of: connection.id) == .disconnected)
+        }
+        #expect(model.overallState == .connected)
+    }
+
+    @Test func connectingDoesNotEndOtherUsersTunnel() async throws {
+        let model = AppModel.simulation(connections: 3)
+        model.vpn.simulateOtherUserTunnel()
+        let id = try #require(model.library.connections.first?.id)
+        await model.connect(id)
+        #expect(model.message?.title == "Ein anderer Benutzer ist verbunden")
+        #expect(model.vpn.simulatedTunnel?.ownedByCaller == false && model.vpn.status == .connected)
+    }
+
+    @Test func onDemandOfOtherUserIsLeftAlone() async throws {
+        let model = AppModel.simulation(connections: 3)
+        model.vpn.simulateOtherUserTunnel()
+        let connection = try #require(model.library.connections.first { $0.settings.policy == .never })
+        #expect(await model.setOnDemand(true, for: connection.id, consentGiven: true, authenticate: false) == false)
+        #expect(!model.vpn.onDemandEnabled)
+    }
+
+    @Test func ownTunnelIsNotOtherUsers() async throws {
+        let model = AppModel.simulation(connections: 3)
+        let id = try #require(model.library.connections.first?.id)
+        model.vpn.simulateConnected(id: id)
+        #expect(!model.otherUserSession && !model.configurationUsedByOtherUser)
+        #expect(model.state(of: id) == .connected)
+    }
+}
+
+struct StaleSuiteTests {
+    @Test func oldSuitesAreRemovedRecentOnesKept() throws {
+        let folder = URL.libraryDirectory.appending(path: "Preferences")
+        let old = "StaleSuiteTests-\(UUID().uuidString)", recent = "StaleSuiteTests-\(UUID().uuidString)"
+        for name in [old, recent] {
+            let suite = try #require(UserDefaults(suiteName: name))
+            suite.set(true, forKey: "x")
+            suite.synchronize()
+        }
+        let oldFile = folder.appending(path: "\(old).plist"), recentFile = folder.appending(path: "\(recent).plist")
+        for _ in 0..<50 where !FileManager.default.fileExists(atPath: recentFile.path) { usleep(100_000) }
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-7200)], ofItemAtPath: oldFile.path)
+        UserDefaults.removeStaleSuites(prefix: "StaleSuiteTests-")
+        #expect(!FileManager.default.fileExists(atPath: oldFile.path))
+        #expect(FileManager.default.fileExists(atPath: recentFile.path))
+        UserDefaults.standard.removePersistentDomain(forName: recent)
+        try? FileManager.default.removeItem(at: recentFile)
     }
 }

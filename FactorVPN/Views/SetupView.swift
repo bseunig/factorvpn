@@ -193,7 +193,6 @@ struct SetupStepRow<Actions: View>: View {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(.tint, lineWidth: 2)
             }
         }
-        .opacity(state == .blocked ? 0.6 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Schritt \(number): \(title)"))
     }

@@ -138,11 +138,31 @@ extension ConnectionState {
     var isUp: Bool { self == .connected || self == .connecting || self == .reconnecting }
 }
 
+extension ConnectionSymbol {
+    /// What VoiceOver reads instead of the SF Symbol name.
+    static func title(_ name: String) -> String {
+        switch name {
+        case "network.badge.shield.half.filled": String(localized: "Netzwerk mit Schild")
+        case "building.2": String(localized: "Gebäude")
+        case "house": String(localized: "Haus")
+        case "briefcase": String(localized: "Aktentasche")
+        case "server.rack": String(localized: "Server")
+        case "globe.europe.africa": String(localized: "Globus")
+        case "lock.shield": String(localized: "Schloss mit Schild")
+        case "cloud": String(localized: "Wolke")
+        case "antenna.radiowaves.left.and.right": String(localized: "Antenne")
+        case "graduationcap": String(localized: "Doktorhut")
+        default: String(localized: "Symbol")
+        }
+    }
+}
+
 /// Symbol and text together; the color only repeats what both already say.
 struct ConnectionStateLabel: View {
     let state: ConnectionState
     /// Selected list rows: a green symbol on the accent color is hard to see.
     @Environment(\.backgroundProminence) private var prominence
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Label {
@@ -150,7 +170,7 @@ struct ConnectionStateLabel: View {
         } icon: {
             Image(systemName: state.symbol)
                 .foregroundStyle(prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(state.tint))
-                .symbolEffect(.pulse, isActive: state.isBusy)
+                .symbolEffect(.pulse, isActive: state.isBusy && !reduceMotion)
         }
         .accessibilityElement(children: .combine)
     }

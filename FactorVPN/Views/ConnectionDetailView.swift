@@ -53,10 +53,14 @@ struct ConnectionDetailView: View {
             .controlSize(.extraLarge)
             .buttonStyle(.borderedProminent)
             .tint(state.isUp ? .red : .accentColor)
-            .disabled(model.vpn.isAuthenticating || state == .disconnecting)
+            .disabled(model.vpn.isAuthenticating || state == .disconnecting || model.otherUserSession)
             .accessibilityHint(state.isUp ? "Trennt die Verbindung" : "Baut die Verbindung auf")
             if model.vpn.isAuthenticating {
                 Label("Warte auf Touch ID oder Passwort …", systemImage: "touchid")
+                    .foregroundStyle(.secondary)
+            }
+            if model.otherUserSession {
+                Label("Ein anderer Benutzer dieses Macs ist verbunden.", systemImage: "person.2.fill")
                     .foregroundStyle(.secondary)
             }
             if model.vpn.waitingForUnlockToReconnect {

@@ -37,18 +37,27 @@ private struct LockBar: View {
     }
 }
 
-private struct Pane<Content: View>: View {
+private struct Pane<Content: View, Unprotected: View>: View {
     let model: AppModel
     @ViewBuilder var content: Content
+    /// Stays usable while the settings are locked (license texts).
+    @ViewBuilder var unprotected: Unprotected
 
     var body: some View {
         Form {
             LockBar(model: model)
             Group { content }
                 .disabled(!model.settingsGuard.isUnlocked)
+            unprotected
         }
         .formStyle(.grouped)
         .onChange(of: model.appSettings.sessionOptions) { Task { await model.settingsChanged() } }
+    }
+}
+
+extension Pane where Unprotected == EmptyView {
+    init(model: AppModel, @ViewBuilder content: () -> Content) {
+        self.init(model: model, content: content, unprotected: { EmptyView() })
     }
 }
 
@@ -202,25 +211,10 @@ private struct AdvancedSettings: View {
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Protokoll anzeigen und exportieren …") { openWindow(id: "log") }
             }
-            Section("Lizenzen") {
-                ForEach(License.all) { license in
-                    LabeledContent(license.component, value: license.name)
-                }
-            }
+        } unprotected: {
+            LicensesSection()
         }
     }
-}
-
-struct License: Identifiable {
-    var component: String
-    var name: String
-    var id: String { component }
-
-    static let all = [
-        License(component: "OpenVPN 3 Core 3.11.8", name: "MPL 2.0"),
-        License(component: "OpenSSL 3.5", name: "Apache 2.0"),
-        License(component: "asio 1.24", name: "Boost Software License 1.0"),
-    ]
 }
 
 #Preview("Einstellungen – hell") {

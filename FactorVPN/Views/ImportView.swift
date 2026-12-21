@@ -361,7 +361,7 @@ struct SymbolPicker: View {
     var body: some View {
         Picker("Symbol", selection: $selection) {
             ForEach(ConnectionSymbol.choices, id: \.self) { name in
-                Label(name, systemImage: name).labelStyle(.iconOnly).tag(name)
+                Label(ConnectionSymbol.title(name), systemImage: name).labelStyle(.iconOnly).tag(name)
             }
         }
     }

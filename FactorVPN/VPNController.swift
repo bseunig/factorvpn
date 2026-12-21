@@ -190,11 +190,22 @@ final class VPNController {
         activeConnectionID = request.connectionID
         // The ID lets a relaunched app ask again for stage "Immer"; it is no secret (SPEC 5.1).
         // With On-Demand on it names the connection macOS starts; a manual start of another one keeps that.
-        if !manager.isOnDemandEnabled, let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
-           proto.providerConfiguration?[XPCWire.connectionIDKey] as? String != request.connectionID {
-            proto.providerConfiguration = [XPCWire.connectionIDKey: request.connectionID]
-            manager.protocolConfiguration = proto
-            await save(manager, context: "Verbindungs-ID speichern")
+        if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol {
+            var changed = false
+            if !manager.isOnDemandEnabled, proto.providerConfiguration?[XPCWire.connectionIDKey] as? String != request.connectionID {
+                proto.providerConfiguration = [XPCWire.connectionIDKey: request.connectionID]
+                changed = true
+            }
+            // Settings changed while another user's tunnel ran take effect now.
+            if proto.includeAllNetworks != protocolOptions.includeAllNetworks || proto.excludeLocalNetworks != protocolOptions.excludeLocalNetworks
+                || proto.disconnectOnSleep != protocolOptions.disconnectOnSleep {
+                apply(protocolOptions, to: proto)
+                changed = true
+            }
+            if changed {
+                manager.protocolConfiguration = proto
+                await save(manager, context: "Verbindungs-ID speichern")
+            }
         }
         do {
             var token: String
@@ -279,6 +290,15 @@ final class VPNController {
         guard simulated else { return }
         hasConfiguration = false
         configurationState = .missing
+    }
+
+    /// Another user's tunnel: the extension withholds every detail (SPEC 5.5).
+    func simulateOtherUserTunnel(configuredID: String = UUID().uuidString) {
+        guard simulated else { return }
+        activeConnectionID = nil
+        configuredConnectionID = configuredID
+        status = .connected
+        simulatedTunnel = TunnelStatus(state: .connected, ownedByCaller: false)
     }
 
     func simulateConnected(id: String) {
@@ -369,7 +389,8 @@ final class VPNController {
             onDemandEnabled = false
             return
         }
-        if let manager, manager.isOnDemandEnabled {
+        // The configuration is shared by all users; only the connection it names is switched off.
+        if let manager, manager.isOnDemandEnabled, configuredConnectionID == nil || configuredConnectionID == id {
             manager.isOnDemandEnabled = false
             manager.onDemandRules = nil
             await save(manager, context: "On-Demand ausschalten")

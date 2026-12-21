@@ -35,6 +35,9 @@
     "„auth none“ schaltet die Prüfung der Datenpakete ab. Das wird nicht unterstützt." : {
 
     },
+    "%@ – anderer Benutzer" : {
+
+    },
     "%@ (%@)" : {
       "localizations" : {
         "de" : {
@@ -120,6 +123,9 @@
     "AES-CBC erlaubt" : {
 
     },
+    "Aktentasche" : {
+
+    },
     "Aktiv" : {
 
     },
@@ -157,6 +163,9 @@
 
     },
     "Anmeldung abgebrochen" : {
+
+    },
+    "Antenne" : {
 
     },
     "Antwort von Build %@, Benutzer-ID %u" : {
@@ -462,10 +471,25 @@
     "Dienstname der Extension nicht gefunden" : {
 
     },
+    "Doktorhut" : {
+
+    },
     "Drucker, AirPlay und AirDrop bleiben erreichbar. Wirkt nur zusammen mit der Sperre darüber." : {
 
     },
     "Durch Komma getrennt" : {
+
+    },
+    "Ein anderer Benutzer dieses Macs ist gerade mit FactorVPN verbunden oder nutzt On-Demand. Es ist immer nur eine Verbindung möglich; sobald sie getrennt ist, können Sie sich verbinden." : {
+
+    },
+    "Ein anderer Benutzer dieses Macs ist verbunden." : {
+
+    },
+    "Ein anderer Benutzer dieses Macs verwendet die VPN-Konfiguration; sie bleibt unverändert." : {
+
+    },
+    "Ein anderer Benutzer ist verbunden" : {
 
     },
     "Ein OpenVPN-Profil (.ovpn, .conf) oder der Export Ihrer Firewall (.zip, .tgz)." : {
@@ -541,6 +565,9 @@
     "FactorVPN einrichten" : {
 
     },
+    "FactorVPN verwendet OpenVPN 3 Core mit eigenen Änderungen. Die geänderten Dateien und der Patch otp-hook.patch stehen gemäß der Mozilla Public License 2.0 öffentlich bereit." : {
+
+    },
     "FactorVPN vollständig entfernen" : {
 
     },
@@ -583,6 +610,9 @@
     "Für den privaten Schlüssel im Profil" : {
 
     },
+    "Gebäude" : {
+
+    },
     "Gesamter Verkehr durch das VPN" : {
 
     },
@@ -607,7 +637,13 @@
     "Getrennt lassen" : {
 
     },
+    "Globus" : {
+
+    },
     "Grund:" : {
+
+    },
+    "Haus" : {
 
     },
     "Hinweis" : {
@@ -685,6 +721,15 @@
     "Lizenzen" : {
 
     },
+    "Lizenztext" : {
+
+    },
+    "Lizenztext nicht gefunden." : {
+
+    },
+    "Lizenztext von %@" : {
+
+    },
     "Lokales Netz erlauben" : {
 
     },
@@ -734,6 +779,9 @@
 
     },
     "Name" : {
+
+    },
+    "Netzwerk mit Schild" : {
 
     },
     "Neue Anmeldung nach dem Entsperren" : {
@@ -803,6 +851,9 @@
 
     },
     "On-Demand ist nur mit der Stufe „Keine Abfrage“ möglich." : {
+
+    },
+    "On-Demand nicht möglich" : {
 
     },
     "On-Demand-Kopie für diesen Build neu geschrieben" : {
@@ -877,6 +928,9 @@
     "Protokoll erzwingen" : {
 
     },
+    "Protokolleinträge" : {
+
+    },
     "Protokollstufe" : {
 
     },
@@ -886,10 +940,19 @@
     "Quelle" : {
 
     },
+    "Quelltext" : {
+
+    },
+    "Quelltext auf GitHub" : {
+
+    },
     "Reihenfolge des Profils" : {
 
     },
     "Routen" : {
+
+    },
+    "Schloss mit Schild" : {
 
     },
     "Schlüsselbund: %@" : {
@@ -1046,6 +1109,9 @@
     "Verbinden mit „%@“" : {
 
     },
+    "Verbinden nicht möglich: Ein anderer Benutzer dieses Macs ist verbunden." : {
+
+    },
     "Verbindet …" : {
 
     },
@@ -1186,6 +1252,9 @@
 
     },
     "WLAN-Namen" : {
+
+    },
+    "Wolke" : {
 
     },
     "Zeit" : {

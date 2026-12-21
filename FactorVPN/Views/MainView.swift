@@ -266,3 +266,19 @@ struct ExtensionBanner: View {
         .frame(width: 900, height: 560)
         .preferredColorScheme(.dark)
 }
+
+#Preview("Anderer Benutzer verbunden – hell") {
+    let model = AppModel.simulation(connections: 3)
+    model.vpn.simulateOtherUserTunnel()
+    return MainView(model: model)
+        .frame(width: 900, height: 560)
+        .preferredColorScheme(.light)
+}
+
+#Preview("Anderer Benutzer verbunden – dunkel") {
+    let model = AppModel.simulation(connections: 3)
+    model.vpn.simulateOtherUserTunnel()
+    return MainView(model: model)
+        .frame(width: 900, height: 560)
+        .preferredColorScheme(.dark)
+}

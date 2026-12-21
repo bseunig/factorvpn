@@ -45,12 +45,14 @@ xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
 xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath build/DerivedData -allowProvisioningUpdates test
 
-# UI-Tests (Etappe 5): alle Abläufe nur per Tastatur, App in der Simulation (ohne Extension,
-# Schlüsselbund und VPN-Konfiguration). Braucht Tastaturnavigation (AppleKeyboardUIMode = 2),
-# einmalig `automationmodetool enable-automationmode-without-authentication`, entsperrten
-# Bildschirm, keine laufende FactorVPN-Instanz; Tastatur und Maus während des Laufs nicht benutzen.
-xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN-UITests -configuration Debug \
-  -destination 'platform=macOS' -derivedDataPath build/DerivedData -allowProvisioningUpdates test
+# UI-Tests (Etappe 5, 6): alle Abläufe nur per Tastatur, dazu Barrierefreiheits-Audit aller Fenster (AccessibilityAuditTests),
+# App in der Simulation (ohne Extension, Schlüsselbund und VPN-Konfiguration). Jeder Audit-Test bekommt einen eigenen
+# Runner: Nach performAccessibilityAudit findet XCTest neue Fenster späterer App-Starts nicht mehr zuverlässig.
+# Braucht Tastaturnavigation (AppleKeyboardUIMode = 2), einmalig
+# `automationmodetool enable-automationmode-without-authentication`, entsperrten Bildschirm, keine laufende
+# FactorVPN-Instanz; Tastatur und Maus während des Laufs nicht benutzen. Mit „Kontrast erhöhen“ zusätzlich
+# TEST_RUNNER_AUDIT_STRICT_CONTRAST=1 übergeben (Kontrastbefunde lassen den Test dann scheitern).
+Scripts/run-ui-tests.sh [TEST_RUNNER_AUDIT_STRICT_CONTRAST=1]
 
 # OpenVPN-3-Abhängigkeiten bauen (OpenSSL 3.5 LTS statisch, asio, Core mit Patches); einmalig und nach Pin-Änderungen
 git submodule update --init && Vendor/build.sh
@@ -67,6 +69,17 @@ TestServer/run-tunnel-tests.sh [--activate] [split full]
 # in den Ruhezustand; der Netzwechsel schaltet WLAN kurz aus. Braucht vorher Scripts/xpc-probe.sh.
 # "static" prüft die Static Challenge gegen Variante 8.
 TestServer/run-auth-tests.sh [--activate] [--sleep] [never onConnect always lockout tokens reuse ondemand static]
+
+# Protokollprüfung (Etappe 6): sucht die Geheimnisse des Testservers in allen Protokollen. --profile erzeugt
+# ein Konfigurationsprofil, das private Werte und Debug-Meldungen von FactorVPN sichtbar macht (macOS 27
+# beachtet Enable-Private-Data nur aus einem Profil); der Benutzer installiert und entfernt es in
+# Systemeinstellungen > Allgemein > Geräteverwaltung. Danach mit sudo die nur für root lesbaren Orte.
+TestServer/run-log-audit.sh --profile
+TestServer/run-log-audit.sh
+sudo TestServer/log-audit-root.sh build/log-audit/<Lauf>
+
+# Dauerbetrieb (Etappe 6): je Variante SOAK_MINUTES (60) mit reneg-sec 70 und beendeter App
+TestServer/run-soak-test.sh [3 2]
 
 # Prüfungen mit sudo (selbst im Terminal starten): Speicherabzug der Extension vor/nach dem Trennen,
 # fremder Benutzer (nobody) gegen Status und On-Demand-Kopie
@@ -112,3 +125,13 @@ Release/release.sh [--install]
 - Fokus beim Erscheinen eines Fensters oder Blatt-Schritts mit `initialFocus` setzen: AppKit wählt kurz nach dem Erscheinen selbst einen Ersthelfer und überschreibt `onAppear` und `defaultFocus`.
 - Jede Funktion des Fensters und der Menüleiste hat einen Menübefehl mit Kurzbefehl (`AppCommands`). Bestätigungsdialoge für Löschen haben bewusst keine Standardtaste: Tab zu „Löschen“, Leertaste.
 - In UI-Tests Texte im Bedienungshilfen-Baum suchen (Bezeichnungen wie „Ablagefläche für Profile“) und auf das Hauptfenster oder die Seitenleiste eingrenzen: das Menü des Menüleistensymbols listet alle Verbindungen ebenfalls.
+
+## Feinschliff (Etappe 6)
+
+- App-Icon: `FactorVPN/AppIcon.icon` (Icon Composer) mit SVG-Ebenen in `Assets/`. Darstellungen prüfen ohne Xcode-Oberfläche: `"/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool" FactorVPN/AppIcon.icon --export-image --output-file x.png --platform macOS --rendition Default|Dark|ClearLight|ClearDark|TintedLight|TintedDark --width 512 --height 512 --scale 1`.
+- Lizenztexte liegen in `FactorVPN/Licenses/` und stammen aus den Quellen in `Vendor/`. Nach einer Pin-Änderung in `Vendor/build.sh` Texte und Versionen in `LicensesView.swift` nachziehen.
+- Die VPN-Konfiguration gilt für den ganzen Mac (`loadAllFromPreferences` liefert sie jedem Benutzer). Läuft der Tunnel oder On-Demand eines anderen Benutzers (`otherUserSession`, `configurationUsedByOtherUser`), speichert und trennt die App nichts; geänderte Optionen wirken beim nächsten eigenen Verbinden. Simulation: `-FactorVPNSimulationOtherUser YES`.
+- Der Host der Unit-Tests startet das App-Modell nicht (`AppModel.isUnitTestHost`): Er würde sonst die VPN-Konfiguration neu speichern, auch während ein Tunnel läuft.
+- UI-Tests starten mit `-ApplePersistenceIgnoreState YES`: Ein wiederhergestelltes Protokollfenster liegt sonst über dem Hauptfenster und verfälscht Kontrast-Audits.
+- Barrierefreiheits-Audit: Unbenannte SwiftUI-Layoutgruppen, Picker ohne AXPress und Kontrast von Systemtext (sekundäre Farbe, Fenstertitel, `ContentUnavailableView`) meldet XCTest auch bei reinen Standardelementen. Der Test führt sie getrennt auf; eigene Befunde lassen ihn scheitern.
+- Für den Dauerlauf und die Protokollprüfung nichts nach `/Applications` installieren: Die Skripte lesen dort den Dienstnamen der aktiven Extension.

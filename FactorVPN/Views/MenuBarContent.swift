@@ -48,6 +48,9 @@ struct MenuBarContent: View {
 
     private var statusLine: String {
         let state = model.overallState
+        if model.otherUserSession {
+            return String(localized: "\(state.text) – anderer Benutzer")
+        }
         if let id = model.activeConnectionID, let name = model.library.connection(id)?.name {
             return "\(state.text) – \(name)"
         }

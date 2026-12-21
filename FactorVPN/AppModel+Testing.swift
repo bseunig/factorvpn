@@ -4,6 +4,8 @@ import os
 
 #if DEBUG
 extension AppModel {
+    static var isUnitTestHost: Bool { ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
+
     /// Automated tunnel tests start the app with `open --env`; see TestServer/run-*-tests.sh.
     /// Only test-server data arrives this way, never real credentials.
     func runLaunchEnvironmentActions() async {
@@ -11,6 +13,21 @@ extension AppModel {
         let env = ProcessInfo.processInfo.environment
         if env["FACTORVPN_TEST_ACTIVATE"] == "1" {
             systemExtension.activate()
+        }
+        // Log audit (TestServer/run-log-audit.sh): level "Ausführlich" for this run only, and the
+        // export of the log window written to the container's tmp folder every two seconds.
+        if env["FACTORVPN_TEST_VERBOSE"] == "1" {
+            vpn.sessionOptions.verboseLog = true
+        }
+        if env["FACTORVPN_TEST_EXPORT_LOG"] == "1" {
+            let file = FileManager.default.temporaryDirectory
+                .appending(path: "factorvpn-log-export-\(ProcessInfo.processInfo.processIdentifier).txt")
+            Task {
+                while !Task.isCancelled {
+                    try? Data(log.exportText(appBuild: appBuild).utf8).write(to: file, options: .atomic)
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
         }
         // A plain debug launch does nothing; only the test scripts set these variables.
         guard let action = env["FACTORVPN_TEST_ACTION"]
@@ -111,6 +128,7 @@ extension AppModel {
     /// extension, no VPN configuration; everything happens in memory.
     static func simulation(connections: Int = 3, setupCompleted: Bool = true, connectedIndex: Int? = nil,
                            freshSetup: Bool = false) -> AppModel {
+        UserDefaults.removeStaleSuites(prefix: "FactorVPN.Simulation.")
         let defaults = UserDefaults(suiteName: "FactorVPN.Simulation.\(UUID().uuidString)") ?? .standard
         defaults.set(setupCompleted, forKey: "setupCompleted")
         let model = AppModel(simulated: true, defaults: defaults)
@@ -161,5 +179,20 @@ extension TunnelStatus {
         status.tlsCipher = "TLS_AES_256_GCM_SHA384"
         status.dataCipher = "AES-256-GCM"
         return status
+    }
+}
+
+extension UserDefaults {
+    /// Simulations and tests use a suite of their own per run; without this, every run leaves a
+    /// plist in the container. An hour's grace keeps suites of previews that are still open.
+    nonisolated static func removeStaleSuites(prefix: String, olderThan age: TimeInterval = 3600) {
+        let folder = URL.libraryDirectory.appending(path: "Preferences")
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files where file.lastPathComponent.hasPrefix(prefix) && file.pathExtension == "plist" {
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            guard modified.timeIntervalSinceNow < -age else { continue }
+            UserDefaults.standard.removePersistentDomain(forName: file.deletingPathExtension().lastPathComponent)
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 }

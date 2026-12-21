@@ -68,6 +68,7 @@ final class AppModel {
 
     nonisolated static let debugConnectionID = "debug"
     nonisolated static let debugConnectionName = "Entwicklung"
+    static let otherUserText = String(localized: "Ein anderer Benutzer dieses Macs ist gerade mit FactorVPN verbunden oder nutzt On-Demand. Es ist immer nur eine Verbindung möglich; sobald sie getrennt ist, können Sie sich verbinden.")
 
     init(simulated: Bool = false, defaults: UserDefaults = .standard) {
         self.simulated = simulated
@@ -103,9 +104,23 @@ final class AppModel {
 
     /// The connection the running tunnel belongs to, as far as this app can tell.
     var activeConnectionID: String? {
-        if vpn.status == .disconnected || vpn.status == .invalid { return nil }
+        if vpn.status == .disconnected || vpn.status == .invalid || otherUserSession { return nil }
         if simulated { return vpn.simulatedTunnel?.connectionID ?? vpn.activeConnectionID }
         return tunnelStatus?.connectionID ?? vpn.activeConnectionID ?? vpn.configuredConnectionID
+    }
+
+    /// macOS keeps one VPN configuration for all users of this Mac. The extension tells whether the
+    /// running tunnel is this user's; another user's tunnel is shown only as active (SPEC 5.5).
+    var otherUserSession: Bool {
+        guard vpn.status != .disconnected, vpn.status != .invalid else { return false }
+        return displayedTunnelStatus?.ownedByCaller == false
+    }
+
+    /// Another user's tunnel or On-Demand uses the shared configuration; this app must not change it.
+    var configurationUsedByOtherUser: Bool {
+        if otherUserSession { return true }
+        guard vpn.onDemandEnabled, let id = vpn.configuredConnectionID else { return false }
+        return library.connection(id) == nil
     }
 
     func state(of id: String) -> ConnectionState {
@@ -123,6 +138,7 @@ final class AppModel {
     }
 
     var overallState: ConnectionState {
+        if otherUserSession { return vpn.status == .connected ? .connected : .connecting }
         if let id = activeConnectionID { return state(of: id) }
         return vpn.lastError != nil && vpn.activeConnectionID != nil ? .failed : .disconnected
     }
@@ -146,12 +162,17 @@ final class AppModel {
         }
         systemExtension.refresh()
         await vpn.load()
-        await vpn.applyProtocolOptions(protocolOptions)
-        if await vpn.refreshConfiguration(savedByBuild: appSettings.configurationSavedByBuild, currentBuild: appBuild) {
-            log.add(String(localized: "VPN-Konfiguration für diesen Build neu gespeichert"))
-        }
-        if vpn.configurationState == .installed { appSettings.configurationSavedByBuild = appBuild }
         await library.reload()
+        await refreshTunnelStatus()
+        if configurationUsedByOtherUser {
+            log.add(String(localized: "Ein anderer Benutzer dieses Macs verwendet die VPN-Konfiguration; sie bleibt unverändert."))
+        } else {
+            await vpn.applyProtocolOptions(protocolOptions)
+            if await vpn.refreshConfiguration(savedByBuild: appSettings.configurationSavedByBuild, currentBuild: appBuild) {
+                log.add(String(localized: "VPN-Konfiguration für diesen Build neu gespeichert"))
+            }
+            if vpn.configurationState == .installed { appSettings.configurationSavedByBuild = appBuild }
+        }
         await checkExtension()
         await refreshOnDemandCopyAfterBuildChange()
         if selection == nil {
@@ -216,7 +237,12 @@ final class AppModel {
 
     func settingsChanged() async {
         vpn.sessionOptions = appSettings.sessionOptions
-        await vpn.applyProtocolOptions(protocolOptions)
+        // Otherwise applied at this user's next connection (VPNController.start).
+        if configurationUsedByOtherUser {
+            vpn.protocolOptions = protocolOptions
+        } else {
+            await vpn.applyProtocolOptions(protocolOptions)
+        }
         applyDockIcon()
     }
 
@@ -274,6 +300,13 @@ final class AppModel {
 
     // MARK: - Polling
 
+    /// One status query, e.g. before connecting, without waiting for the next poll.
+    func refreshTunnelStatus() async {
+        guard !simulated, vpn.status != .disconnected, vpn.status != .invalid,
+              case .status(let status)? = try? await XPCClient.forEmbeddedExtension()?.send(.status) else { return }
+        tunnelStatus = status
+    }
+
     /// Status and session log from the extension; the extension decides what this user may see.
     func pollStatus() async {
         while !Task.isCancelled {
@@ -300,6 +333,13 @@ final class AppModel {
 
     func connect(_ id: String) async {
         guard let connection = library.connection(id) else { return }
+        await refreshTunnelStatus()
+        if otherUserSession {
+            // Ending it is up to that user or an administrator, not a side effect of connecting.
+            log.add(String(localized: "Verbinden nicht möglich: Ein anderer Benutzer dieses Macs ist verbunden."), isError: true)
+            message = Message(title: String(localized: "Ein anderer Benutzer ist verbunden"), text: Self.otherUserText)
+            return
+        }
         if extensionReachable == false { await checkExtension() }
         appSettings.lastConnectionID = id
         log.add(String(localized: "Verbinden mit „\(connection.name)“"))
@@ -408,6 +448,10 @@ final class AppModel {
         guard let connection = library.connection(id) else { return false }
         if enabled {
             guard consentGiven, connection.settings.policy == .never else { return false }
+            guard !configurationUsedByOtherUser else {
+                message = Message(title: String(localized: "On-Demand nicht möglich"), text: Self.otherUserText)
+                return false
+            }
             if authenticate {
                 guard await settingsGuard.authenticate(reason: String(localized: "On-Demand einschalten")) != nil else { return false }
             }

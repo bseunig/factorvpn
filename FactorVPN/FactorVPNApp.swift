@@ -13,7 +13,9 @@ struct FactorVPNApp: App {
             let connections = defaults.object(forKey: "FactorVPNSimulationConnections") == nil
                 ? 3 : defaults.integer(forKey: "FactorVPNSimulationConnections")
             let fresh = defaults.bool(forKey: "FactorVPNSimulationFreshSetup")
-            _model = State(initialValue: .simulation(connections: connections, setupCompleted: !fresh, freshSetup: fresh))
+            let model = AppModel.simulation(connections: connections, setupCompleted: !fresh, freshSetup: fresh)
+            if defaults.bool(forKey: "FactorVPNSimulationOtherUser") { model.vpn.simulateOtherUserTunnel() }
+            _model = State(initialValue: model)
             return
         }
         #endif
@@ -82,12 +84,19 @@ struct RootView: View {
             }
         }
         .task {
+            #if DEBUG
+            // Host of the unit tests: never touch the system's VPN configuration or a running tunnel.
+            if AppModel.isUnitTestHost { return }
+            #endif
             await model.start()
             #if DEBUG
             await model.runLaunchEnvironmentActions()
             #endif
         }
         .task {
+            #if DEBUG
+            if AppModel.isUnitTestHost { return }
+            #endif
             while !Task.isCancelled {
                 await model.pollStatus()
                 try? await Task.sleep(for: .seconds(1))

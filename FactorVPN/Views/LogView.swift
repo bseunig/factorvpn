@@ -34,6 +34,7 @@ struct LogView: View {
                 }
             }
         }
+        .accessibilityLabel("Protokolleinträge")
         .overlay {
             if entries.isEmpty {
                 ContentUnavailableView("Keine Einträge", systemImage: "list.bullet.rectangle")

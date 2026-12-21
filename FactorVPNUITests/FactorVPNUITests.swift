@@ -15,6 +15,7 @@ struct KeyboardFlowTests {
         let app = XCUIApplication()
         app.launchArguments = ["-FactorVPNSimulation", "YES", "-FactorVPNSimulationConnections", "\(connections)",
                                "-FactorVPNSimulationFreshSetup", freshSetup ? "YES" : "NO",
+                               "-ApplePersistenceIgnoreState", "YES",
                                "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
         app.activate()
@@ -120,8 +121,9 @@ struct KeyboardFlowTests {
         app.typeKey("l", modifierFlags: [.command])
         expectVisible(app, "Verbindung „ui-good“ gespeichert")
         app.typeKey("w", modifierFlags: [.command])
+        // Settings reopen on the pane used last, so look for the window rather than a pane's text.
         app.typeKey(",", modifierFlags: [.command])
-        expectVisible(app, "Bei der Anmeldung starten")
+        #expect(app.windows["com_apple_SwiftUI_Settings_window"].waitForExistence(timeout: 8))
         app.typeKey("w", modifierFlags: [.command])
 
         // Delete with confirmation. Deleting is not the default button: Tab to it, Space presses it.
