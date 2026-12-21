@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Acceptance of Etappe 4 (login and security) against the Docker test server, split tunnel.
 #   TestServer/run-auth-tests.sh [--activate] [--sleep] [phase ...]
-# Phases: never onConnect always lockout tokens reuse ondemand (default: all).
+# Phases: never onConnect always lockout tokens reuse ondemand static (default: all).
 # Needs the Debug build in /Applications, FactorVPN not running, Scripts/xpc-probe.sh run once
 # (for the diagnostics probe), OrbStack. Stages onConnect and always ask for Touch ID or the
 # password; with --sleep you put the Mac to sleep once per stage when an alert asks for it.
@@ -17,9 +17,11 @@ while [[ ${1:-} == --* ]]; do
   shift
 done
 phases=($@)
-(( $#phases )) || phases=(never onConnect always lockout tokens reuse ondemand)
+(( $#phases )) || phases=(never onConnect always lockout tokens reuse ondemand static)
 
-service="FactorVPN Test"
+# The app's VPN configuration by its service ID: the name changed from "FactorVPN Test" to "FactorVPN"
+# in stage 5 and only follows when the app saves the configuration again.
+service=$(scutil --nc list | awk '/\[VPN:dev\.seunig\.FactorVPN\]/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9A-F-]{36}$/) { print $i; exit } }')
 app=/Applications/FactorVPN.app
 container=factorvpn-testserver
 probe=$root/build/xpc-probe/team-app-kennung
@@ -31,7 +33,7 @@ current_server=
 
 [[ -x $probe ]] || { print -u2 "$probe fehlt; zuerst Scripts/xpc-probe.sh ausführen"; exit 2; }
 pgrep -qf "$app/Contents/MacOS/FactorVPN" && { print -u2 "FactorVPN läuft noch; bitte beenden"; exit 2; }
-scutil --nc status $service >/dev/null 2>&1 || { print -u2 "VPN-Konfiguration \"$service\" fehlt"; exit 2; }
+[[ -n $service ]] && scutil --nc status $service >/dev/null 2>&1 || { print -u2 "VPN-Konfiguration von FactorVPN fehlt"; exit 2; }
 
 check() { # name result detail
   if [[ $2 == 0 ]]; then print "BESTANDEN  $1${3:+ ($3)}"; else print "FEHLER     $1${3:+ ($3)}"; fi
@@ -85,7 +87,9 @@ start_server() { # variant
     --sysctl net.ipv6.conf.all.disable_ipv6=0 -p 1194:1194/udp \
     -v $root/TestServer/pki:/pki factorvpn-testserver $1 split >/dev/null
   for _ in {1..30}; do docker logs $container 2>&1 | grep -q "Initialization Sequence Completed" && break; sleep 1; done
-  sed "s/^remote 127.0.0.1 1194$/remote $server_ip 1194/" $root/TestServer/pki/profiles/udp.ovpn > $out/tunnel.ovpn
+  local profile=udp
+  [[ $1 == 8 ]] && profile=udp-static-challenge
+  sed "s/^remote 127.0.0.1 1194$/remote $server_ip 1194/" $root/TestServer/pki/profiles/$profile.ovpn > $out/tunnel.ovpn
   current_server=$1
 }
 
@@ -333,6 +337,28 @@ phase_ondemand() {
   no_secrets_held "Nach On-Demand"
 }
 
+phase_static() {
+  print "==> Variante 8: Static Challenge, Code als Antwort"
+  start_server 8
+  local since ok_before
+  ok_before=$(server_count "result=ok kind=code order=static-challenge")
+  since=$(date '+%Y-%m-%d %H:%M:%S')
+  AUTH=staticChallenge launch connect never
+  if wait_state Connected 40; then
+    sleep 2
+    ping -c 2 -t 4 10.8.0.1 >/dev/null 2>&1; check "Static Challenge: verbunden und nutzbar" $?
+  else
+    check "Static Challenge: verbunden" 1 "$(vpn_state)"
+  fi
+  check "Server meldet SCRV1-Anmeldung mit gültigem Code" \
+    $([[ $(( $(server_count "result=ok kind=code order=static-challenge") - ok_before )) -ge 1 ]]; print $?)
+  logs_since "$since" > $out/static.log
+  grep -q "SSL Handshake\|TLS" $out/static.log; note "Protokoll in $out/static.log"
+  quit_app
+  stop_tunnel
+  no_secrets_held "Nach Static Challenge"
+}
+
 docker build -q -t factorvpn-testserver $root/TestServer >/dev/null || exit 2
 server_ip=${SERVER_IP:-$(ipconfig getifaddr $(route -n get default | awk '/interface:/ {print $2}'))}
 [[ -n $server_ip ]] || { print -u2 "Adresse der primären Schnittstelle nicht gefunden"; exit 2; }
@@ -347,6 +373,7 @@ for phase in $phases; do
     tokens) phase_tokens ;;
     reuse) phase_reuse ;;
     ondemand) phase_ondemand ;;
+    static) phase_static ;;
     *) print -u2 "Unbekannte Phase $phase" ;;
   esac
 done 2>&1 | tee -a $out/summary.txt

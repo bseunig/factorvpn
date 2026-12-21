@@ -14,7 +14,12 @@ nonisolated final class TunnelRegistry: Sendable {
         /// Failed On-Demand starts in a row. macOS restarts at once after each failure, so the
         /// growing wait of SPEC 4.4 has to span sessions.
         var onDemandFailures: [String: Int] = [:]
+        var log: [(owner: uid_t, entry: TunnelLogEntry)] = []
+        var logSequence = 0
     }
+
+    /// Kept small: the extension runs for days and serves every user of the Mac.
+    static let logCapacity = 1000
 
     private let state = Mutex(State())
 
@@ -45,6 +50,22 @@ nonisolated final class TunnelRegistry: Sendable {
     func recordOnDemandResult(_ connectionID: String, succeeded: Bool) {
         state.withLock { s in
             s.onDemandFailures[connectionID] = succeeded ? nil : (s.onDemandFailures[connectionID] ?? 0) + 1
+        }
+    }
+
+    /// Session log for the app's log window and export. Messages must not contain secrets.
+    func log(_ message: String, owner: uid_t, isError: Bool = false) {
+        state.withLock { s in
+            s.logSequence += 1
+            s.log.append((owner, TunnelLogEntry(sequence: s.logSequence, date: .now, isError: isError, message: message)))
+            if s.log.count > Self.logCapacity { s.log.removeFirst(s.log.count - Self.logCapacity) }
+        }
+    }
+
+    /// Only the caller's own entries (SPEC 5.5).
+    func logEntries(for userID: uid_t, after sequence: Int, limit: Int = 300) -> [TunnelLogEntry] {
+        state.withLock { s in
+            Array(s.log.lazy.filter { $0.owner == userID && $0.entry.sequence > sequence }.map(\.entry).prefix(limit))
         }
     }
 

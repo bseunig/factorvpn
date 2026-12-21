@@ -11,7 +11,9 @@
 set -uo pipefail
 root=${0:A:h:h}
 path+=($HOME/.orbstack/bin)
-service="FactorVPN Test"
+# The app's VPN configuration by its service ID: the name changed from "FactorVPN Test" to "FactorVPN"
+# in stage 5 and only follows when the app saves the configuration again.
+service=$(scutil --nc list | awk '/\[VPN:dev\.seunig\.FactorVPN\]/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9A-F-]{36}$/) { print $i; exit } }')
 app=/Applications/FactorVPN.app
 container=factorvpn-testserver
 probe=$root/build/xpc-probe/team-app-kennung

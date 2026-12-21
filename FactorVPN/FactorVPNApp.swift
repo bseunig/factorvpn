@@ -2,25 +2,166 @@ import SwiftUI
 
 @main
 struct FactorVPNApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
+
+    init() {
+        #if DEBUG
+        // UI tests and screenshots: no extension, no keychain, no VPN configuration.
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "FactorVPNSimulation") {
+            // Launch arguments arrive as strings; integer(forKey:) converts them.
+            let connections = defaults.object(forKey: "FactorVPNSimulationConnections") == nil
+                ? 3 : defaults.integer(forKey: "FactorVPNSimulationConnections")
+            let fresh = defaults.bool(forKey: "FactorVPNSimulationFreshSetup")
+            _model = State(initialValue: .simulation(connections: connections, setupCompleted: !fresh, freshSetup: fresh))
+            return
+        }
+        #endif
+        _model = State(initialValue: AppModel())
+    }
 
     var body: some Scene {
         Window("FactorVPN", id: "main") {
-            ContentView(model: model)
+            RootView(model: model)
         }
-        .commands {
-            // Development aid until the setup flow of stage 5 replaces it.
-            CommandMenu("Debug") {
-                Button("Extension aktivieren") { model.systemExtension.activate() }
-                Button("Extension deaktivieren") { model.systemExtension.deactivate() }
-                Divider()
-                Button("VPN-Konfiguration anlegen") { Task { await model.vpn.installTestConfiguration() } }
-                Button("Verbinden") { Task { await model.connect() } }
-                    .disabled(!model.form.isComplete)
-                Button("Trennen") { model.vpn.disconnect() }
-                Divider()
-                Button("XPC-Ping senden") { Task { await model.pingExtension() } }
+        .defaultSize(width: 900, height: 600)
+        .commands { AppCommands(model: model) }
+
+        Window("Protokoll", id: "log") {
+            LogView(model: model)
+        }
+        .defaultSize(width: 760, height: 420)
+        .keyboardShortcut("l", modifiers: [.command])
+
+        Settings {
+            SettingsView(model: model)
+        }
+
+        MenuBarExtra(isInserted: Binding(get: { model.appSettings.showMenuBarIcon },
+                                         set: { model.appSettings.showMenuBarIcon = $0 })) {
+            MenuBarContent(model: model)
+        } label: {
+            MenuBarLabel(state: model.overallState)
+        }
+    }
+}
+
+struct RootView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Group {
+            if model.showsSetup {
+                SetupView(model: model)
+                    .frame(minWidth: 640, minHeight: 600)
+            } else {
+                MainView(model: model)
+                    .frame(minWidth: 720, minHeight: 460)
             }
         }
+        .sheet(item: $model.sheet) { sheet in
+            switch sheet {
+            case .importProfile: ImportView(model: model)
+            case .edit(let id): EditorView(model: model, connectionID: id)
+            }
+        }
+        .alert("FactorVPN vollständig entfernen?", isPresented: $model.removalRequested) {
+            Button("Entfernen", role: .destructive) { Task { await model.removeEverything() } }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Trennt die Verbindung und löscht alle Verbindungen, Schlüsselbund-Einträge, die Systemkopien für On-Demand, die VPN-Konfiguration und die System Extension. Das lässt sich nicht rückgängig machen.")
+        }
+        .alert(item: $model.message) { message in
+            Alert(title: Text(message.title), message: Text(message.text))
+        }
+        .overlay {
+            if model.isRemoving {
+                ProgressView("FactorVPN wird entfernt …")
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .task {
+            await model.start()
+            #if DEBUG
+            await model.runLaunchEnvironmentActions()
+            #endif
+        }
+        .task {
+            while !Task.isCancelled {
+                await model.pollStatus()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+}
+
+/// Every function of the window and the menu bar has a menu command with a shortcut,
+/// so all flows work by keyboard alone (SPEC 10, Etappe 5).
+struct AppCommands: Commands {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    private var selected: SavedConnection? { model.selectedConnection }
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Profil importieren …") {
+                openWindow(id: "main")
+                model.sheet = .importProfile
+            }
+            .keyboardShortcut("o", modifiers: [.command])
+            .disabled(model.showsSetup && !model.setupStepsDone)
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Verbindungen durchsuchen") {
+                openWindow(id: "main")
+                model.searchRequested = true
+            }
+            .keyboardShortcut("f", modifiers: [.command])
+            .disabled(model.library.connections.count < MainView.searchThreshold)
+        }
+        CommandMenu("Verbindung") {
+            Button("Verbinden") {
+                if let id = selected?.id { Task { await model.connect(id) } }
+            }
+            .keyboardShortcut(.return, modifiers: [.command])
+            .disabled(selected == nil || model.state(of: selected?.id ?? "").isUp)
+            Button("Trennen") { model.disconnect() }
+                .keyboardShortcut(.return, modifiers: [.command, .shift])
+                .disabled(model.activeConnectionID == nil)
+            Divider()
+            Button("Bearbeiten …") {
+                if let id = selected?.id { model.sheet = .edit(id) }
+            }
+            .keyboardShortcut("e", modifiers: [.command])
+            .disabled(selected == nil)
+            Button("Code kopieren") {
+                if let id = selected?.id { Task { await model.copyCode(id) } }
+            }
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .disabled(selected?.settings.authMode.usesTOTP != true)
+            Divider()
+            Button("Löschen …") { model.deleteRequest = selected?.id }
+                .keyboardShortcut(.delete, modifiers: [.command])
+                .disabled(selected == nil)
+        }
+        CommandGroup(after: .help) {
+            Divider()
+            Button("FactorVPN vollständig entfernen …") {
+                openWindow(id: "main")
+                model.removalRequested = true
+            }
+            .keyboardShortcut(.delete, modifiers: [.command, .option, .shift])
+            .disabled(model.isRemoving)
+        }
+        #if DEBUG
+        CommandMenu("Debug") {
+            Button("Extension aktivieren") { Task { await model.activateExtension() } }
+            Button("Extension deaktivieren") { model.systemExtension.deactivate() }
+            Divider()
+            Button("XPC-Ping senden") { Task { await model.pingExtension() } }
+        }
+        #endif
     }
 }

@@ -1,6 +1,79 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
+    "· On-Demand" : {
+
+    },
+    "„%@“ bearbeiten" : {
+
+    },
+    "„%@“ ist keine normale Datei." : {
+
+    },
+    "„%@“ ist zu groß." : {
+
+    },
+    "„%@“ lässt sich nicht lesen: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "„%1$@“ lässt sich nicht lesen: %2$@"
+          }
+        }
+      }
+    },
+    "„%@“ löschen?" : {
+
+    },
+    "„%@“ trennen" : {
+
+    },
+    "„Änderungen schützen“ verlangt Touch ID oder Ihr Passwort für Einstellungen sowie zum Hinzufügen, Bearbeiten und Löschen von Verbindungen. Das schützt die Oberfläche: Einfache Einstellungswerte kann ein anderes Programm desselben Benutzers ändern, und die VPN-Konfiguration lässt sich in den Systemeinstellungen löschen. Passwort und TOTP-Secret schützt der Zugriffsschutz ihres Schlüsselbund-Eintrags; daher ergibt sich die Abfragestufe einer Verbindung aus diesem Eintrag." : {
+
+    },
+    "„auth none“ schaltet die Prüfung der Datenpakete ab. Das wird nicht unterstützt." : {
+
+    },
+    "%@ (%@)" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%lld s" : {
+
+    },
+    "%lld Verbindung(en)" : {
+
+    },
+    "%lld Zertifikat(e) im Profil lassen sich nicht lesen." : {
+
+    },
+    "↓ %@   ↑ %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "↓ %1$@   ↑ %2$@"
+          }
+        }
+      }
+    },
     "1 Minute" : {
 
     },
@@ -16,19 +89,49 @@
     "Abfrage" : {
 
     },
+    "Abgelehnt" : {
+
+    },
+    "Abgelehnt oder fehlgeschlagen: %@" : {
+
+    },
+    "Ablagefläche für Profile" : {
+
+    },
+    "AES-CBC erlaubt" : {
+
+    },
     "Aktiv" : {
+
+    },
+    "Aktiv und erreichbar" : {
+
+    },
+    "Aktiv, antwortet aber noch nicht …" : {
 
     },
     "Aktivieren" : {
 
     },
-    "Ältere Datenverschlüsselung erlauben" : {
+    "Aktueller Code" : {
+
+    },
+    "Allgemein" : {
+
+    },
+    "Andere Datei …" : {
 
     },
     "Änderungen schützen" : {
 
     },
+    "Änderungen sind geschützt." : {
+
+    },
     "Anfrage läuft …" : {
+
+    },
+    "Anmeldeart" : {
 
     },
     "Anmeldung" : {
@@ -57,34 +160,207 @@
         }
       }
     },
-    "Auswählen …" : {
+    "App" : {
+
+    },
+    "Aus" : {
+
+    },
+    "Aus dem Ordner „Programme“ starten" : {
+
+    },
+    "Ausführende Optionen werden nie ausgeführt und wurden entfernt: %@." : {
+
+    },
+    "Ausführlich (mit Meldungen von OpenVPN)" : {
+
+    },
+    "Ausgehandelt (AES-GCM, ChaCha20-Poly1305)" : {
+
+    },
+    "Ausgewählte Verbindung bearbeiten (⌘E)" : {
+
+    },
+    "Außer in vertrauten WLANs" : {
+
+    },
+    "Automatisch nach Updates suchen" : {
+
+    },
+    "Automatisch neu verbinden" : {
+
+    },
+    "Base32-Text oder otpauth://-URI" : {
+
+    },
+    "Baut die Verbindung auf" : {
+
+    },
+    "Bearbeiten" : {
+
+    },
+    "Bearbeiten …" : {
+
+    },
+    "Bei der Anmeldung starten" : {
+
+    },
+    "Beim Abmelden trennen" : {
+
+    },
+    "Beim Ruhezustand trennen" : {
+
+    },
+    "Beim Start verbinden" : {
 
     },
     "Beim Verbinden" : {
 
     },
+    "Benutzer" : {
+
+    },
     "Benutzername" : {
 
     },
-    "Build" : {
+    "Bereit" : {
 
     },
-    "Code, dann Passwort" : {
+    "Bild nicht lesbar" : {
 
     },
-    "Datei ist kein Profil" : {
+    "Bitte in den Systemeinstellungen unter „Anmeldeobjekte & Erweiterungen“ erlauben." : {
 
     },
-    "Deaktivieren" : {
+    "Client-Zertifikat" : {
+
+    },
+    "Code + Passwort" : {
+
+    },
+    "Code für „%@“ kopiert; die Zwischenablage wird nach 30 s geleert" : {
+
+    },
+    "Code kopieren" : {
+
+    },
+    "Das Archiv enthält eine Sonderdatei („%@“)." : {
+
+    },
+    "Das Archiv enthält einen Link („%@“). Links werden abgelehnt." : {
+
+    },
+    "Das Archiv enthält einen unsicheren Pfad („%@“). Pfade mit „..“ oder absolute Pfade werden abgelehnt." : {
+
+    },
+    "Das Archiv enthält kein Profil (.ovpn oder .conf)." : {
+
+    },
+    "Das Archiv enthält zu viele Dateien." : {
+
+    },
+    "Das Archiv ist beschädigt (%@)." : {
+
+    },
+    "Das Archiv ist zu groß." : {
+
+    },
+    "Das Passwort der PKCS#12-Datei stimmt nicht." : {
+
+    },
+    "Das Profil begrenzt TLS auf Version %@. Unter TLS 1.2 wird nicht verbunden." : {
+
+    },
+    "Das Profil bietet nur AES-CBC an. Die Verbindung klappt nur mit eingeschaltetem Kompatibilitätsmodus (Editor > Sicherheit)." : {
+
+    },
+    "Das Profil enthält keinen Server („remote“)." : {
+
+    },
+    "Das Profil ist größer als 256 KB." : {
+
+    },
+    "Das Profil ist keine Textdatei (UTF-8)." : {
+
+    },
+    "Das Profil nutzt „fragment“. Das unterstützt OpenVPN 3 nicht." : {
+
+    },
+    "Das Profil nutzt einen statischen Schlüssel („secret“) ohne TLS. Das ist unsicher und wird nicht unterstützt." : {
+
+    },
+    "Das Profil nutzt TAP (Layer 2). Das unterstützt OpenVPN 3 nicht; bitte ein TUN-Profil verwenden." : {
+
+    },
+    "Das Profil verweist auf Dateien, die FactorVPN nicht lesen durfte oder die nicht im Archiv sind. Wählen Sie sie bitte aus; sie werden in das Profil eingebettet." : {
+
+    },
+    "Das TOTP-Secret ließ sich nicht lesen." : {
+
+    },
+    "Das Zertifikat „%@“ (%@) hat einen RSA-Schlüssel mit %lld Bit. Unter 2048 Bit wird abgelehnt." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Das Zertifikat „%1$@“ (%2$@) hat einen RSA-Schlüssel mit %3$lld Bit. Unter 2048 Bit wird abgelehnt."
+          }
+        }
+      }
+    },
+    "Das Zertifikat „%@“ (%@) ist mit %@ signiert. Zertifikate mit SHA-1 oder MD5 werden abgelehnt." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Das Zertifikat „%1$@“ (%2$@) ist mit %3$@ signiert. Zertifikate mit SHA-1 oder MD5 werden abgelehnt."
+          }
+        }
+      }
+    },
+    "Datei hierher ziehen" : {
+
+    },
+    "Datei wählen …" : {
+
+    },
+    "Dateien fehlen" : {
+
+    },
+    "Daten" : {
+
+    },
+    "Daten: %@" : {
+
+    },
+    "Datenverkehr" : {
+
+    },
+    "Datenverkehr außerhalb des VPN blockieren" : {
+
+    },
+    "Datenverschlüsselung" : {
+
+    },
+    "Dauer" : {
 
     },
     "Deaktiviert" : {
 
     },
-    "Debug" : {
+    "Den aktuellen Code anzeigen" : {
+
+    },
+    "Den Code anzeigen" : {
+
+    },
+    "Den Code für „%@“ kopieren" : {
 
     },
     "Den Schutz der Einstellungen ausschalten" : {
+
+    },
+    "Der Block <%@> im Profil wird nicht geschlossen." : {
 
     },
     "Die Abfragestufe ändern" : {
@@ -93,79 +369,262 @@
     "Die Abfragestufe der Verbindung ändern" : {
 
     },
+    "Die Datei „%@“ für „%@“ ist keine Textdatei." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Die Datei „%1$@“ für „%2$@“ ist keine Textdatei."
+          }
+        }
+      }
+    },
+    "Die Datei „%@“ im Archiv ist verschlüsselt." : {
+
+    },
+    "Die Datei „%@“ im Archiv ist zu groß." : {
+
+    },
+    "Die Datei „%@“ im Archiv nutzt ein unbekanntes Kompressionsverfahren." : {
+
+    },
+    "Die Datei ist weder Profil noch bekanntes Archiv." : {
+
+    },
     "Die Dauer der Freigabe ändern" : {
+
+    },
+    "Die Erweiterung baut den Tunnel auf. macOS fragt einmal nach Ihrer Freigabe in den Systemeinstellungen unter „Allgemein > Anmeldeobjekte & Erweiterungen“." : {
+
+    },
+    "Die gespeicherten Zugangsdaten ließen sich nicht lesen." : {
+
+    },
+    "Die Passphrase aus der Datei „%@“ wird nicht übernommen. FactorVPN fragt sie selbst ab." : {
+
+    },
+    "Die PKCS#12-Datei lässt sich nicht lesen. Ältere Dateien mit RC2-Verschlüsselung bitte neu exportieren oder Zertifikat und Schlüssel als PEM-Dateien verwenden." : {
+
+    },
+    "Die Stammzertifizierungsstelle „%@“ ist mit %@ selbst signiert. Das ist unbedenklich, sollte aber erneuert werden." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Die Stammzertifizierungsstelle „%1$@“ ist mit %2$@ selbst signiert. Das ist unbedenklich, sollte aber erneuert werden."
+          }
+        }
+      }
+    },
+    "Die System Extension antwortet nicht." : {
+
+    },
+    "Die System Extension verschwindet nach dem nächsten Neustart. " : {
+
+    },
+    "Die TLS-Verschlüsselung „%@“ ist unsicher." : {
+
+    },
+    "Die Update-Funktion folgt mit der ersten veröffentlichten Fassung; die Einstellungen werden schon gespeichert." : {
+
+    },
+    "Die Verbindung „%@“ löschen" : {
 
     },
     "Die Verbindung ändern" : {
 
     },
-    "Die Verbindung löschen" : {
+    "Die Verbindung testen" : {
+
+    },
+    "Die Zugangsdaten ersetzen" : {
 
     },
     "Dienstname der Extension nicht gefunden" : {
 
     },
-    "Ein anderer Benutzer dieses Macs ist verbunden." : {
+    "Drucker, AirPlay und AirDrop bleiben erreichbar. Wirkt nur zusammen mit der Sperre darüber." : {
+
+    },
+    "Durch Komma getrennt" : {
+
+    },
+    "Ein OpenVPN-Profil (.ovpn, .conf) oder der Export Ihrer Firewall (.zip, .tgz)." : {
+
+    },
+    "Eine Verbindung hinzufügen" : {
+
+    },
+    "Eines der beiden Symbole bleibt immer sichtbar." : {
 
     },
     "Einschalten" : {
 
     },
-    "Einstellungen" : {
+    "Einstellungen …" : {
 
     },
-    "Empfangen / gesendet" : {
+    "Einstellungen ändern" : {
 
     },
-    "Extension aktivieren" : {
+    "Empfangen %@, gesendet %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Empfangen %1$@, gesendet %2$@"
+          }
+        }
+      }
+    },
+    "Entfernen" : {
 
     },
-    "Extension deaktivieren" : {
+    "Entsperren" : {
+
+    },
+    "Entsperren …" : {
+
+    },
+    "Erlauben …" : {
+
+    },
+    "Erlaubt" : {
+
+    },
+    "Erlaubt AES-CBC mit HMAC für ältere Server. Sicherer sind AES-GCM und ChaCha20-Poly1305; schalten Sie das nur ein, wenn der Server nichts anderes kann." : {
+
+    },
+    "Erneut anfragen" : {
+
+    },
+    "Erst nach dem vorigen Schritt" : {
+
+    },
+    "Erstes Profil importieren" : {
+
+    },
+    "Erweitert" : {
+
+    },
+    "Exportieren …" : {
 
     },
     "FactorVPN" : {
 
     },
-    "Fehler: %@" : {
+    "FactorVPN beenden" : {
+
+    },
+    "FactorVPN einrichten" : {
+
+    },
+    "FactorVPN vollständig entfernen" : {
+
+    },
+    "FactorVPN vollständig entfernen …" : {
+
+    },
+    "FactorVPN vollständig entfernen?" : {
+
+    },
+    "FactorVPN wird entfernt …" : {
+
+    },
+    "FactorVPN wurde entfernt" : {
+
+    },
+    "FactorVPN: %@" : {
+
+    },
+    "Fehler" : {
+
+    },
+    "Fenster öffnen" : {
+
+    },
+    "Fertig" : {
+
+    },
+    "Frage des Servers" : {
+
+    },
+    "Freigabe …" : {
 
     },
     "Freigabe gilt" : {
 
     },
-    "Freigabe in den Systemeinstellungen nötig" : {
-
-    },
     "Freigegeben" : {
 
     },
-    "Für On-Demand legt FactorVPN eine Kopie der Zugangsdaten im System-Schlüsselbund ab, die nur die Netzwerkerweiterung lesen kann. Sie wird gelöscht, wenn Sie On-Demand ausschalten, die Abfragestufe ändern oder die Verbindung löschen." : {
+    "Für den privaten Schlüssel im Profil" : {
 
     },
-    "Gespeicherte Verbindung" : {
+    "Gesamter Verkehr durch das VPN" : {
+
+    },
+    "Gespeichert – leer lassen, um es zu behalten" : {
+
+    },
+    "Gespeichert – leer lassen, um sie zu behalten" : {
 
     },
     "Gesperrt" : {
 
     },
+    "Gestartet aus %@" : {
+
+    },
+    "Gestartet aus einem Download- oder Image-Ordner (App Translocation)" : {
+
+    },
     "Getrennt" : {
 
     },
-    "Im Schlüsselbund sichern" : {
+    "Getrennt lassen" : {
+
+    },
+    "Grund:" : {
+
+    },
+    "Hinweis" : {
+
+    },
+    "Hinweise aus dem Import" : {
+
+    },
+    "Hinzufügen" : {
+
+    },
+    "Im Finder zeigen" : {
+
+    },
+    "Im Profil fehlen „remote-cert-tls server“ und „verify-x509-name“. Dann könnte sich ein anderer Inhaber eines Zertifikats derselben Zertifizierungsstelle als Server ausgeben." : {
 
     },
     "Immer" : {
 
     },
-    "Installation" : {
+    "Importieren Sie ein OpenVPN-Profil (.ovpn, .conf) oder den Export Ihrer Firewall (.zip, .tgz)." : {
 
     },
-    "IPv4 im Tunnel" : {
+    "Jetzt sperren" : {
 
     },
-    "IPv6 im Tunnel" : {
+    "Jetzt suchen" : {
 
     },
-    "keine" : {
+    "Kein gültiges Base32-Secret" : {
+
+    },
+    "Kein otpauth-QR-Code im Bild gefunden" : {
+
+    },
+    "Kein QR-Code gefunden" : {
+
+    },
+    "Kein Secret eingegeben" : {
 
     },
     "Keine Abfrage" : {
@@ -174,34 +633,136 @@
     "Keine Antwort: %@" : {
 
     },
-    "Keine Konfiguration" : {
+    "Keine Einträge" : {
 
     },
-    "Keine Verbindung gespeichert." : {
+    "Keine gültige otpauth-URI" : {
 
     },
-    "Keines gewählt" : {
+    "Keine Verbindung ausgewählt" : {
 
     },
-    "Kopie für On-Demand" : {
+    "Keine Verbindung innerhalb von %lld s" : {
+
+    },
+    "Keine Verbindungen" : {
+
+    },
+    "Kompatibilität" : {
+
+    },
+    "Kompatibilitätsmodus (AES-CBC)" : {
+
+    },
+    "Kompression ist abgeschaltet. Schickt der Server komprimierte Daten, bricht die Verbindung mit einer Meldung ab." : {
+
+    },
+    "Leeren" : {
+
+    },
+    "Lizenzen" : {
+
+    },
+    "Lokales Netz erlauben" : {
 
     },
     "Löschen" : {
 
     },
+    "Löschen …" : {
+
+    },
+    "Löschen fehlgeschlagen" : {
+
+    },
+    "macOS fragt, ob FactorVPN VPN-Konfigurationen hinzufügen darf. Bitte mit „Erlauben“ bestätigen." : {
+
+    },
+    "macOS lädt die Netzwerk-Erweiterung nur aus dem Ordner „Programme“. Ziehen Sie FactorVPN dorthin und starten Sie es von dort neu." : {
+
+    },
+    "macOS startet die Verbindung dann ohne FactorVPN. Dafür werden Passwort und TOTP-Secret zusätzlich im System-Schlüsselbund abgelegt, den nur die FactorVPN-Extension lesen darf. Administratoren dieses Macs könnten sie dennoch auslesen." : {
+
+    },
+    "Mehrere Dateien auf einmal wählen …" : {
+
+    },
+    "Mehrere Profile im Archiv" : {
+
+    },
+    "Meldung" : {
+
+    },
     "Mit „%@“ verbinden" : {
 
     },
-    "Neue Anmeldung nach dem Entsperren." : {
+    "Mitteilungen" : {
 
     },
-    "Nicht im Programme-Ordner" : {
+    "Mitteilungen sind in den Systemeinstellungen für FactorVPN ausgeschaltet." : {
+
+    },
+    "Nach Abbruch, Netzwechsel und Ruhezustand. Aus: Die Verbindung endet bei einer Unterbrechung." : {
+
+    },
+    "Nach Authentifizierung anzeigen" : {
+
+    },
+    "Nach dem Ruhezustand" : {
+
+    },
+    "Name" : {
+
+    },
+    "Neue Anmeldung nach dem Entsperren" : {
+
+    },
+    "Nicht aktiv" : {
+
+    },
+    "Nicht alles wurde entfernt" : {
+
+    },
+    "Nicht erlaubt: %@" : {
+
+    },
+    "Nicht gespeichert" : {
+
+    },
+    "noch %lld s" : {
+
+    },
+    "Noch keine Verbindung" : {
+
+    },
+    "Noch keine Verbindungen" : {
+
+    },
+    "Nur Fehler" : {
+
+    },
+    "Nur in bestimmten WLANs" : {
+
+    },
+    "Nur Passwort" : {
+
+    },
+    "Nur Routen des Servers" : {
 
     },
     "Nur Zertifikat" : {
 
     },
-    "On-Demand (Debug)" : {
+    "Ohne sie lässt sich nicht verbinden. Aktivieren ersetzt eine ältere Fassung." : {
+
+    },
+    "On-Demand" : {
+
+    },
+    "On-Demand ausgeschaltet: nur mit der Stufe „Keine Abfrage“ möglich" : {
+
+    },
+    "On-Demand ausschalten" : {
 
     },
     "On-Demand einschalten" : {
@@ -210,49 +771,215 @@
     "On-Demand einschalten?" : {
 
     },
+    "On-Demand für „%@“ ausgeschaltet" : {
+
+    },
+    "On-Demand für „%@“ eingeschaltet" : {
+
+    },
+    "On-Demand ist nur mit der Stufe „Keine Abfrage“ möglich, denn macOS startet die Verbindung dann ohne Touch ID. Stufe ändern und sichern, danach einschalten." : {
+
+    },
     "On-Demand ist nur mit der Stufe „Keine Abfrage“ möglich." : {
 
     },
-    "Ort" : {
+    "On-Demand-Kopie für diesen Build neu geschrieben" : {
+
+    },
+    "OpenVPN lehnt das Profil ab: %@" : {
+
+    },
+    "Ordner „Programme“ öffnen" : {
+
+    },
+    "Passphrase des Schlüssels" : {
 
     },
     "Passwort" : {
 
     },
-    "Passwort, dann Code" : {
+    "Passwort + Code" : {
 
     },
-    "Ping senden" : {
+    "Passwort der PKCS#12-Datei" : {
+
+    },
+    "Passwort ohne Code" : {
+
+    },
+    "Passwort und Static Challenge" : {
+
+    },
+    "Passwort, Code als Antwort (Static Challenge)" : {
+
+    },
+    "Passwörter, Codes, Secrets, Tokens und Schlüssel werden in keiner Stufe protokolliert. Ausführlich gilt ab der nächsten Verbindung." : {
+
+    },
+    "PKCS#12-Datei entsperren" : {
 
     },
     "Profil" : {
 
     },
-    "Programme-Ordner" : {
+    "Profil abgelehnt" : {
+
+    },
+    "Profil geprüft" : {
+
+    },
+    "Profil importieren" : {
+
+    },
+    "Profil importieren …" : {
+
+    },
+    "Profil importieren (⌘O)" : {
+
+    },
+    "Profil und Zugangsdaten werden aus dem Schlüsselbund entfernt." : {
+
+    },
+    "Profil wird geprüft …" : {
+
+    },
+    "Protokoll" : {
+
+    },
+    "Protokoll anzeigen (⌘L)" : {
+
+    },
+    "Protokoll anzeigen und exportieren …" : {
+
+    },
+    "Protokoll erzwingen" : {
+
+    },
+    "Protokollstufe" : {
+
+    },
+    "QR-Bild wählen …" : {
+
+    },
+    "Quelle" : {
+
+    },
+    "Reihenfolge des Profils" : {
+
+    },
+    "Routen" : {
 
     },
     "Schlüsselbund: %@" : {
 
     },
-    "Schutz" : {
-
+    "Schritt %lld: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Schritt %1$lld: %2$@"
+          }
+        }
+      }
     },
     "Server" : {
+
+    },
+    "Sicherheit" : {
+
+    },
+    "Sichern" : {
+
+    },
+    "Simulation gestartet" : {
 
     },
     "Sofort wieder sperren" : {
 
     },
-    "Speichern fehlgeschlagen: %@" : {
+    "Solange die Verbindung besteht, geht fast aller Verkehr durch den Tunnel, auch der von Programmen mit eigenen Routen." : {
 
     },
-    "Status" : {
+    "Später" : {
 
     },
-    "System Extension" : {
+    "Speichern fehlgeschlagen" : {
+
+    },
+    "Standard" : {
+
+    },
+    "Standardstufe für neue Verbindungen" : {
+
+    },
+    "Start bei Anmeldung" : {
+
+    },
+    "Start bei Anmeldung ändern" : {
+
+    },
+    "Startet aus „Programme“" : {
+
+    },
+    "Steuerkanal" : {
+
+    },
+    "Symbol" : {
+
+    },
+    "Symbol im Dock" : {
+
+    },
+    "Symbol in der Menüleiste" : {
+
+    },
+    "System Extension aktiv" : {
+
+    },
+    "System Extension aktivieren" : {
+
+    },
+    "System Extension: %@" : {
+
+    },
+    "System Extension: keine Antwort" : {
+
+    },
+    "Systemeinstellungen öffnen" : {
+
+    },
+    "Systemkopie: %@" : {
+
+    },
+    "TCP" : {
+
+    },
+    "Technisch nicht möglich" : {
+
+    },
+    "Test erfolgreich" : {
+
+    },
+    "Test fehlgeschlagen: %@" : {
+
+    },
+    "Teste …" : {
+
+    },
+    "TLS %@ als Mindestversion wird auf TLS 1.2 angehoben." : {
+
+    },
+    "TLS ohne Zusatzschutz" : {
 
     },
     "TOTP-Secret" : {
+
+    },
+    "Touch ID oder Passwort auch nach Ruhezustand, Netzwechsel oder Abbruch." : {
+
+    },
+    "Touch ID oder Passwort beim Verbinden; Neuverbinden nach Ruhezustand oder Netzwechsel ohne Nachfrage." : {
 
     },
     "Trennen" : {
@@ -261,46 +988,215 @@
     "Trennt …" : {
 
     },
+    "Trennt die Verbindung" : {
+
+    },
+    "Trennt die Verbindung und löscht alle Verbindungen, Schlüsselbund-Einträge, die Systemkopien für On-Demand, die VPN-Konfiguration und die System Extension. Das lässt sich nicht rückgängig machen." : {
+
+    },
     "Tunnel" : {
 
     },
-    "Unbekannt" : {
+    "Tunnel-IP" : {
+
+    },
+    "UDP" : {
+
+    },
+    "Unbekannter Fehler" : {
+
+    },
+    "Unsichere Verschlüsselung: %@. Bitte auf dem Server AES-GCM oder ChaCha20-Poly1305 einrichten." : {
+
+    },
+    "Updates" : {
+
+    },
+    "Updates automatisch laden und installieren" : {
 
     },
     "Verbinden" : {
 
     },
+    "Verbinden beim Start" : {
+
+    },
+    "Verbinden mit „%@“" : {
+
+    },
     "Verbindet …" : {
+
+    },
+    "Verbindet die zuletzt benutzte Verbindung, wenn FactorVPN startet." : {
+
+    },
+    "Verbindet erneut" : {
 
     },
     "Verbindet erneut …" : {
 
     },
-    "Verbindung (Entwicklung)" : {
+    "Verbindet nur in diesen WLANs und trennt in allen anderen Netzen." : {
+
+    },
+    "Verbindet ohne Nachfrage. Nötig für On-Demand." : {
+
+    },
+    "Verbindet überall außer in diesen vertrauten WLANs." : {
+
+    },
+    "Verbindung" : {
+
+    },
+    "Verbindung „%@“ geändert" : {
+
+    },
+    "Verbindung „%@“ gelöscht" : {
+
+    },
+    "Verbindung „%@“ gespeichert, Stufe %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Verbindung „%1$@“ gespeichert, Stufe %2$@"
+          }
+        }
+      }
+    },
+    "Verbindung erfolgreich getestet" : {
+
+    },
+    "Verbindung fehlgeschlagen" : {
+
+    },
+    "Verbindung testen" : {
+
+    },
+    "Verbindung wird getestet" : {
+
+    },
+    "Verbindungen" : {
+
+    },
+    "Verbindungen durchsuchen" : {
+
+    },
+    "Verbindungen, Schlüsselbund-Einträge, Systemkopien, VPN-Konfiguration und System Extension sind entfernt. %@Ziehen Sie FactorVPN jetzt aus dem Ordner „Programme“ in den Papierkorb." : {
 
     },
     "Verbunden" : {
 
     },
-    "Verbunden seit" : {
+    "Verschlüsselung" : {
 
     },
-    "vorhanden" : {
+    "Version" : {
 
     },
-    "VPN-Konfiguration anlegen" : {
+    "Vier Schritte, dann ist FactorVPN bereit. Sie können jederzeit abbrechen und später weitermachen." : {
 
     },
-    "Wirksam nach Neustart" : {
+    "Vollständiges Entfernen beendet" : {
 
     },
-    "XPC" : {
+    "Vorschau" : {
 
     },
-    "XPC-Ping senden" : {
+    "VPN-Konfiguration angelegt" : {
+
+    },
+    "VPN-Konfiguration erlauben" : {
+
+    },
+    "VPN-Konfiguration für diesen Build neu gespeichert" : {
+
+    },
+    "Wählen …" : {
+
+    },
+    "Wählen Sie ein OpenVPN-Profil (.ovpn, .conf) oder den Export einer Firewall (.zip, .tgz). FactorVPN prüft es, bevor Zugangsdaten abgefragt werden." : {
+
+    },
+    "Wählen Sie links eine Verbindung." : {
+
+    },
+    "Wann" : {
+
+    },
+    "Warnung" : {
+
+    },
+    "Warnungen und Hinweise" : {
+
+    },
+    "Warte auf Touch ID oder Passwort …" : {
+
+    },
+    "Wartet auf Freigabe" : {
+
+    },
+    "Wartet auf Ihre Freigabe in den Systemeinstellungen" : {
+
+    },
+    "Weiter" : {
+
+    },
+    "Weitere Hinweise:" : {
+
+    },
+    "Welches Profil soll importiert werden?" : {
+
+    },
+    "Wie im Profil" : {
+
+    },
+    "Wie vom Server vorgegeben" : {
+
+    },
+    "Wieder verbinden" : {
+
+    },
+    "Wird nach einem Neustart wirksam. Bitte den Mac neu starten und FactorVPN wieder öffnen." : {
+
+    },
+    "Wirksam nach einem Neustart" : {
+
+    },
+    "WLAN-Namen" : {
+
+    },
+    "Zeit" : {
+
+    },
+    "Zeitlimit für den Aufbau" : {
+
+    },
+    "Zertifikat und Passwort" : {
+
+    },
+    "Zertifikat und Schlüssel liegen in einer passwortgeschützten PKCS#12-Datei. FactorVPN wandelt sie um und speichert sie nur im Schlüsselbund." : {
+
+    },
+    "Zertifikat, Passwort und Static Challenge" : {
+
+    },
+    "Zertifizierungsstelle" : {
+
+    },
+    "ZIP64-Archive werden nicht unterstützt." : {
+
+    },
+    "Zugangsdaten aus der Datei „%@“ werden nicht übernommen. Sie geben sie gleich in FactorVPN ein." : {
+
+    },
+    "Zurück" : {
 
     },
     "Zustand" : {
+
+    },
+    "Zwischenzertifikat" : {
 
     }
   },

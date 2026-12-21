@@ -90,7 +90,7 @@ final class XPCConnectionHandler: NSObject, TunnelXPCProtocol, Sendable {
             DispatchQueue.global().asyncAfter(deadline: .now() + XPCWire.sessionTokenLifetime + 1) {
                 SessionStore.shared.discardExpired()
             }
-            logger.notice("Zugangsdaten übernommen für Benutzer-ID \(self.peerUserID, privacy: .public), Stufe \(request.policy.rawValue, privacy: .public)")
+            logger.notice("Zugangsdaten übernommen für Benutzer-ID \(self.peerUserID, privacy: .public), Stufe \(request.policy.rawValue, privacy: .public), Anmeldeart \(request.authMode.rawValue, privacy: .public)")
             return .sessionToken(token)
 
         case .status:
@@ -136,6 +136,8 @@ final class XPCConnectionHandler: NSObject, TunnelXPCProtocol, Sendable {
                 return .failure(.internalError)
             }
 
+        case .log(let after):
+            return .log(TunnelRegistry.shared.logEntries(for: peerUserID, after: after))
         case .diagnostics:
             return .diagnostics(TunnelRegistry.shared.diagnostics())
         }

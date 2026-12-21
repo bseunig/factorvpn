@@ -45,6 +45,13 @@ xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
 xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath build/DerivedData -allowProvisioningUpdates test
 
+# UI-Tests (Etappe 5): alle Abläufe nur per Tastatur, App in der Simulation (ohne Extension,
+# Schlüsselbund und VPN-Konfiguration). Braucht Tastaturnavigation (AppleKeyboardUIMode = 2),
+# einmalig `automationmodetool enable-automationmode-without-authentication`, entsperrten
+# Bildschirm, keine laufende FactorVPN-Instanz; Tastatur und Maus während des Laufs nicht benutzen.
+xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN-UITests -configuration Debug \
+  -destination 'platform=macOS' -derivedDataPath build/DerivedData -allowProvisioningUpdates test
+
 # OpenVPN-3-Abhängigkeiten bauen (OpenSSL 3.5 LTS statisch, asio, Core mit Patches); einmalig und nach Pin-Änderungen
 git submodule update --init && Vendor/build.sh
 
@@ -58,7 +65,8 @@ TestServer/run-tunnel-tests.sh [--activate] [split full]
 # Anmelde-Abnahme (Etappe 4): Stufen × Verbinden/Neuverhandlung/Netzwechsel, Abbruch nach zwei Codes,
 # Token-Fälle, Variante 3, On-Demand. onConnect/always fragen Touch ID; --sleep schickt den Mac je Stufe
 # in den Ruhezustand; der Netzwechsel schaltet WLAN kurz aus. Braucht vorher Scripts/xpc-probe.sh.
-TestServer/run-auth-tests.sh [--activate] [--sleep] [never onConnect always lockout tokens reuse ondemand]
+# "static" prüft die Static Challenge gegen Variante 8.
+TestServer/run-auth-tests.sh [--activate] [--sleep] [never onConnect always lockout tokens reuse ondemand static]
 
 # Prüfungen mit sudo (selbst im Terminal starten): Speicherabzug der Extension vor/nach dem Trennen,
 # fremder Benutzer (nobody) gegen Status und On-Demand-Kopie
@@ -84,6 +92,7 @@ Release/release.sh [--install]
 - Die App läuft nur aus `/Applications`. In Xcode kopiert die Pre-Action von „Run“ den Build dorthin und startet `/Applications/FactorVPN.app`. Das Kopieren hängt bewusst nicht am Build: Xcode baut im Hintergrund automatisch (Vorschau), und eine ausgetauschte App unter einem laufenden Prozess besteht die XPC-Signaturprüfung nicht mehr.
 - Die Build-Nummer stammt aus der Pre-Action des jeweils vorigen Builds (Xcode liest die xcconfig vor der Pre-Action). Sie ist trotzdem bei jedem Build neu, und nur darauf kommt es an.
 - Nach Änderungen an der Extension: bauen, in der App „Debug > Extension aktivieren“ (ersetzt die ältere Fassung). Entfernte Fassungen verschwinden erst nach einem Neustart.
+- Der Core liegt auf einem System-Header-Pfad; Xcode übersetzt bei Änderungen dort nicht neu. `Vendor/build.sh` schreibt deshalb `Vendor/build/core-stamp.xcconfig`, dessen Define die Brücke nach jedem Core-Neubau neu übersetzen lässt. Nach Patch-Änderungen also immer `Vendor/build.sh` ausführen.
 - Die Extension läuft als root und für den ganzen Mac. Debugger nur als root anhängen.
 - Die VPN-Konfiguration merkt sich die Signatur-Anforderung der Extension. Nach einem Wechsel zwischen Developer-ID- und Entwicklungsfassung muss sie neu gespeichert werden, sonst meldet macOS „VPN-App ist nicht installiert“ (der Debug-Testablauf tut das selbst).
 - Sockets der Extension verlassen den Mac nur über die primäre Schnittstelle. Der Testserver wird deshalb über die en0-Adresse des Macs angesprochen (OrbStack veröffentlicht den Port dort), nicht über OrbStacks `bridge100`.
@@ -94,3 +103,12 @@ Release/release.sh [--install]
 - Schlüsselbund der App: Zugangsdaten in einem geschützten Eintrag (Stufe = dessen Zugriffsschutz), die unkritischen Einstellungen in einem zweiten, ungeschützten. macOS fragt sonst schon beim Lesen der Attribute eines geschützten Eintrags nach Touch ID.
 - Die Netzbeobachtung der Extension zählt eigene `utun`-Schnittstellen nicht mit; sie wechseln bei jedem Setzen der Netzwerkeinstellungen und lösten sonst eine Schleife von Neuverbindungen aus.
 - Abnahme mit Ruhezustand: `pmset sleepnow` schaltet bei zugeklapptem Mac mit externem Bildschirm nur den Bildschirm aus; der Benutzer wählt Apple-Menü > Ruhezustand. Die private WLAN-Adresse muss für den Netzwechsel-Test „Aus“ oder „Fest“ sein, sonst wechselt die Adresse des Macs und damit die des Testservers.
+
+## Oberfläche (Etappe 5)
+
+- Eine VPN-Konfiguration „FactorVPN“ für alle Verbindungen (bis Etappe 4 hieß sie „FactorVPN Test“; der neue Name kommt beim nächsten Speichern). Die Testskripte finden sie deshalb über ihre Dienstkennung, nicht über den Namen.
+- Simulation für UI-Tests und Bildschirmfotos (nur DEBUG): Startargumente `-FactorVPNSimulation YES`, `-FactorVPNSimulationConnections <n>` (Standard 3), `-FactorVPNSimulationFreshSetup YES`. Startargumente kommen als Text an; Zahlen mit `integer(forKey:)` lesen.
+- In Xcode-Vorschauen überspringt die Profilprüfung `eval_config` des Core: C++-Ausnahmen, die der Core intern fängt, lassen sich unter dem Vorschau-JIT nicht abwickeln und beenden den Vorschauprozess.
+- Fokus beim Erscheinen eines Fensters oder Blatt-Schritts mit `initialFocus` setzen: AppKit wählt kurz nach dem Erscheinen selbst einen Ersthelfer und überschreibt `onAppear` und `defaultFocus`.
+- Jede Funktion des Fensters und der Menüleiste hat einen Menübefehl mit Kurzbefehl (`AppCommands`). Bestätigungsdialoge für Löschen haben bewusst keine Standardtaste: Tab zu „Löschen“, Leertaste.
+- In UI-Tests Texte im Bedienungshilfen-Baum suchen (Bezeichnungen wie „Ablagefläche für Profile“) und auf das Hauptfenster oder die Seitenleiste eingrenzen: das Menü des Menüleistensymbols listet alle Verbindungen ebenfalls.

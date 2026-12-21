@@ -10,8 +10,21 @@ import os
 /// the XPC handover; the start options carry just the one-time token (SPEC 5.1, 5.2).
 @Observable
 final class VPNController {
+    enum ConfigurationState: Equatable {
+        case unknown
+        case missing
+        case installed
+        /// The user declined "VPN-Konfigurationen hinzufügen" or saving failed.
+        case failed(String)
+    }
+
     private(set) var status: NEVPNStatus = .invalid
     private(set) var hasConfiguration = false
+    private(set) var configurationState: ConfigurationState = .unknown
+    /// The connection the system configuration currently starts (providerConfiguration).
+    private(set) var configuredConnectionID: String?
+    /// Status of the simulated tunnel for previews and UI tests.
+    private(set) var simulatedTunnel: TunnelStatus?
     private(set) var lastError: String?
     private(set) var isAuthenticating = false
     private(set) var onDemandEnabled = false
@@ -30,26 +43,108 @@ final class VPNController {
     @ObservationIgnored private var unlockObserver: (any NSObjectProtocol)?
     @ObservationIgnored private var reconnectAfterUnlock: (id: String, name: String)?
     @ObservationIgnored private var lastSavedConnection: (id: String, name: String)?
+    /// App-wide values for every session (SPEC 8.6); set by the app model.
+    @ObservationIgnored var sessionOptions = SessionOptions()
+    @ObservationIgnored var protocolOptions = ProtocolOptions()
+    @ObservationIgnored var onEvent: ((String, Bool) -> Void)?
+    @ObservationIgnored var onStatusChange: ((_ new: NEVPNStatus, _ old: NEVPNStatus) -> Void)?
+    @ObservationIgnored let simulated: Bool
+    @ObservationIgnored private var simulation: Task<Void, Never>?
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "vpn")
 
+    /// Values of NEVPNProtocol that the settings window controls.
+    struct ProtocolOptions: Equatable {
+        var includeAllNetworks = false
+        var excludeLocalNetworks = true
+        var disconnectOnSleep = false
+    }
+
+    init(simulated: Bool = false) {
+        self.simulated = simulated
+        if simulated {
+            status = .disconnected
+            hasConfiguration = true
+            configurationState = .installed
+        }
+    }
+
     func load() async {
+        guard !simulated else { return }
         do {
             let managers = try await NETunnelProviderManager.loadAllFromPreferences()
             use(managers.first)
+            configurationState = managers.isEmpty ? .missing : .installed
         } catch {
             report(error, context: "Laden")
         }
     }
 
-    func installTestConfiguration() async {
+    /// One configuration "FactorVPN" for all connections; only one can be active anyway (SPEC 8.6).
+    /// The first save shows the system's "VPN-Konfigurationen hinzufügen" dialog.
+    @discardableResult
+    func installConfiguration() async -> Bool {
+        if simulated {
+            configurationState = .installed
+            hasConfiguration = true
+            return true
+        }
         let manager = self.manager ?? NETunnelProviderManager()
         let proto = (manager.protocolConfiguration as? NETunnelProviderProtocol) ?? NETunnelProviderProtocol()
         proto.providerBundleIdentifier = Identifiers.extensionBundleID
-        proto.serverAddress = "Testtunnel"
+        // Visible to every user in System Settings; therefore no server name here.
+        proto.serverAddress = "FactorVPN"
+        apply(protocolOptions, to: proto)
         manager.protocolConfiguration = proto
-        manager.localizedDescription = "FactorVPN Test"
+        manager.localizedDescription = "FactorVPN"
         manager.isEnabled = true
-        await save(manager, context: "Speichern")
+        let saved = await save(manager, context: "Speichern")
+        configurationState = saved ? .installed : .failed(lastError ?? String(localized: "Nicht gespeichert"))
+        return saved
+    }
+
+    /// Kept for the test scripts of stages 3 and 4.
+    func installTestConfiguration() async {
+        await installConfiguration()
+    }
+
+    /// Writes changed settings into the system configuration, if there is one.
+    func applyProtocolOptions(_ options: ProtocolOptions) async {
+        protocolOptions = options
+        guard !simulated, let manager, let proto = manager.protocolConfiguration as? NETunnelProviderProtocol else { return }
+        guard proto.includeAllNetworks != options.includeAllNetworks || proto.excludeLocalNetworks != options.excludeLocalNetworks
+                || proto.disconnectOnSleep != options.disconnectOnSleep else { return }
+        apply(options, to: proto)
+        manager.protocolConfiguration = proto
+        await save(manager, context: "Einstellungen übernehmen")
+    }
+
+    private func apply(_ options: ProtocolOptions, to proto: NETunnelProviderProtocol) {
+        proto.includeAllNetworks = options.includeAllNetworks
+        // Only effective together with includeAllNetworks (NEVPNProtocol documentation).
+        proto.excludeLocalNetworks = options.excludeLocalNetworks
+        proto.disconnectOnSleep = options.disconnectOnSleep
+    }
+
+    /// The system keeps the signing requirement of the extension with the configuration. After a
+    /// switch between Developer ID and development signing it must be saved again, otherwise
+    /// macOS reports "VPN-App ist nicht installiert" (CLAUDE.md).
+    func refreshConfiguration(savedByBuild: String?, currentBuild: String) async -> Bool {
+        guard !simulated, let manager, savedByBuild != currentBuild else { return false }
+        return await save(manager, context: "Konfiguration erneuern")
+    }
+
+    func removeAllConfigurations() async {
+        guard !simulated else { return }
+        do {
+            for manager in try await NETunnelProviderManager.loadAllFromPreferences() {
+                manager.connection.stopVPNTunnel()
+                try await manager.removeFromPreferences()
+            }
+        } catch {
+            report(error, context: "Konfiguration entfernen")
+        }
+        use(nil)
+        configurationState = .missing
     }
 
     // MARK: - Connecting
@@ -57,6 +152,10 @@ final class VPNController {
     /// A saved connection: reads the keychain item (Touch ID or password unless stage "Keine Abfrage").
     func connect(savedConnectionID id: String, name: String) async {
         guard !isAuthenticating else { return } // never two prompts at once (SPEC 5.2)
+        if simulated {
+            simulateConnect(id: id)
+            return
+        }
         lastError = nil
         lastSavedConnection = (id, name)
         isAuthenticating = true
@@ -65,7 +164,7 @@ final class VPNController {
         isAuthenticating = false
         switch loaded {
         case .success(let (settings, secrets)):
-            await start(settings.sessionRequest(connectionID: id), secrets: secrets)
+            await start(settings.sessionRequest(connectionID: id, options: sessionOptions), secrets: secrets)
         case .failure(.cancelled):
             logger.notice("Anmeldung abgebrochen")
             lastError = String(localized: "Anmeldung abgebrochen")
@@ -77,14 +176,21 @@ final class VPNController {
     /// Hands the session over and starts the tunnel with the one-time token.
     func start(_ request: SessionRequest, secrets: Data) async {
         lastError = nil
-        if manager == nil { await installTestConfiguration() }
+        if simulated {
+            simulateConnect(id: request.connectionID)
+            return
+        }
+        if manager == nil { await installConfiguration() }
         guard let manager else { return }
         guard let client = XPCClient.forEmbeddedExtension() else {
             lastError = String(localized: "Dienstname der Extension nicht gefunden")
             return
         }
+        await stopOtherConnection(than: request.connectionID)
+        activeConnectionID = request.connectionID
         // The ID lets a relaunched app ask again for stage "Immer"; it is no secret (SPEC 5.1).
-        if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
+        // With On-Demand on it names the connection macOS starts; a manual start of another one keeps that.
+        if !manager.isOnDemandEnabled, let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
            proto.providerConfiguration?[XPCWire.connectionIDKey] as? String != request.connectionID {
             proto.providerConfiguration = [XPCWire.connectionIDKey: request.connectionID]
             manager.protocolConfiguration = proto
@@ -126,19 +232,90 @@ final class VPNController {
     func disconnect() {
         reconnectAfterUnlock = nil
         waitingForUnlockToReconnect = false
+        if simulated {
+            simulation?.cancel()
+            status = .disconnected
+            simulatedTunnel = nil
+            return
+        }
         manager?.connection.stopVPNTunnel()
+    }
+
+    /// Waits until the tunnel is up or has failed; for "Verbindung testen". nil means connected.
+    func waitForResult(seconds: Int = 45) async -> String? {
+        var sawProgress = false
+        for _ in 0..<(seconds * 4) {
+            switch status {
+            case .connected: return nil
+            case .connecting, .reasserting: sawProgress = true
+            case .disconnected, .invalid:
+                if sawProgress || lastError != nil {
+                    // fetchLastDisconnectError arrives a moment later.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    return lastError ?? String(localized: "Verbindung fehlgeschlagen")
+                }
+            default: break
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return String(localized: "Keine Verbindung innerhalb von \(seconds) s")
+    }
+
+    /// Only one connection is active; switching ends the running one cleanly first (SPEC 8.6).
+    private func stopOtherConnection(than id: String) async {
+        guard status != .disconnected, status != .invalid, let current = activeConnectionID ?? configuredConnectionID,
+              current != id else { return }
+        logger.notice("Wechsel der Verbindung: laufende wird getrennt")
+        manager?.connection.stopVPNTunnel()
+        for _ in 0..<40 where status != .disconnected && status != .invalid {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    /// The connection of the running tunnel as far as this app knows.
+    private(set) var activeConnectionID: String?
+
+    func simulateMissingConfiguration() {
+        guard simulated else { return }
+        hasConfiguration = false
+        configurationState = .missing
+    }
+
+    func simulateConnected(id: String) {
+        guard simulated else { return }
+        activeConnectionID = id
+        status = .connected
+        simulatedTunnel = .simulatedConnected(id: id)
+    }
+
+    private func simulateConnect(id: String) {
+        simulation?.cancel()
+        activeConnectionID = id
+        status = .connecting
+        simulatedTunnel = TunnelStatus(state: .connecting, ownedByCaller: true, connectionID: id)
+        simulation = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, let self else { return }
+            self.status = .connected
+            self.simulatedTunnel = .simulatedConnected(id: id)
+        }
     }
 
     // MARK: - On-Demand (SPEC 5.4)
 
     /// The caller has obtained consent and authentication. Only stage "Keine Abfrage".
-    func enableOnDemand(connectionID id: String) async -> Bool {
+    func enableOnDemand(connectionID id: String, settings: OnDemandSettings = OnDemandSettings()) async -> Bool {
+        if simulated {
+            onDemandEnabled = true
+            configuredConnectionID = id
+            return true
+        }
         guard await saveOnDemandCopy(connectionID: id) else { return false }
-        if manager == nil { await installTestConfiguration() }
+        if manager == nil { await installConfiguration() }
         guard let manager, let proto = manager.protocolConfiguration as? NETunnelProviderProtocol else { return false }
         proto.providerConfiguration = [XPCWire.connectionIDKey: id]
         manager.protocolConfiguration = proto
-        manager.onDemandRules = [NEOnDemandRuleConnect()]
+        manager.onDemandRules = Self.rules(for: settings)
         manager.isOnDemandEnabled = true
         await save(manager, context: "On-Demand einschalten")
         logger.notice("On-Demand eingeschaltet")
@@ -148,6 +325,7 @@ final class VPNController {
     /// Has the extension write its copy into the System keychain (SPEC 5.4).
     func saveOnDemandCopy(connectionID id: String) async -> Bool {
         lastError = nil
+        if simulated { return true }
         guard let client = XPCClient.forEmbeddedExtension() else { return false }
         let loaded = await Task.detached { CredentialStore.load(id, reason: "", requiring: .never) }.value
         guard case .success(let (settings, secrets)) = loaded else {
@@ -155,7 +333,7 @@ final class VPNController {
             return false
         }
         do {
-            guard case .ok = try await client.send(.saveOnDemandCopy(settings.sessionRequest(connectionID: id)), secrets: secrets) else {
+            guard case .ok = try await client.send(.saveOnDemandCopy(settings.sessionRequest(connectionID: id, options: sessionOptions)), secrets: secrets) else {
                 throw XPCClientError.unexpectedResponse
             }
         } catch {
@@ -165,7 +343,32 @@ final class VPNController {
         return true
     }
 
+    /// SPEC 8.4. SSIDs are matched by the system; the app needs no location access for that.
+    nonisolated static func rules(for settings: OnDemandSettings) -> [NEOnDemandRule] {
+        let networks = settings.networks.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        switch settings.mode {
+        case .always:
+            return [NEOnDemandRuleConnect()]
+        case .onlyNetworks where !networks.isEmpty:
+            let connect = NEOnDemandRuleConnect()
+            connect.interfaceTypeMatch = .wiFi
+            connect.ssidMatch = networks
+            return [connect, NEOnDemandRuleDisconnect()]
+        case .exceptNetworks where !networks.isEmpty:
+            let trusted = NEOnDemandRuleDisconnect()
+            trusted.interfaceTypeMatch = .wiFi
+            trusted.ssidMatch = networks
+            return [trusted, NEOnDemandRuleConnect()]
+        case .onlyNetworks, .exceptNetworks:
+            return [NEOnDemandRuleConnect()]
+        }
+    }
+
     func disableOnDemand(connectionID id: String) async {
+        if simulated {
+            onDemandEnabled = false
+            return
+        }
         if let manager, manager.isOnDemandEnabled {
             manager.isOnDemandEnabled = false
             manager.onDemandRules = nil
@@ -180,6 +383,7 @@ final class VPNController {
     }
 
     func onDemandCopyExists(connectionID id: String) async -> Bool {
+        if simulated { return onDemandEnabled && configuredConnectionID == id }
         guard case .flag(let exists)? = try? await XPCClient.forEmbeddedExtension()?.send(.onDemandCopyExists(connectionID: id)) else {
             return false
         }
@@ -188,14 +392,18 @@ final class VPNController {
 
     // MARK: - Status
 
-    private func save(_ manager: NETunnelProviderManager, context: String) async {
+    @discardableResult
+    private func save(_ manager: NETunnelProviderManager, context: String) async -> Bool {
         do {
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             logger.notice("VPN-Konfiguration gespeichert")
             use(manager)
+            configurationState = .installed
+            return true
         } catch {
             report(error, context: context)
+            return false
         }
     }
 
@@ -203,6 +411,13 @@ final class VPNController {
         self.manager = manager
         hasConfiguration = manager != nil
         onDemandEnabled = manager?.isOnDemandEnabled ?? false
+        configuredConnectionID = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?
+            .providerConfiguration?[XPCWire.connectionIDKey] as? String
+        if let proto = manager?.protocolConfiguration {
+            protocolOptions = ProtocolOptions(includeAllNetworks: proto.includeAllNetworks,
+                                              excludeLocalNetworks: proto.excludeLocalNetworks,
+                                              disconnectOnSleep: proto.disconnectOnSleep)
+        }
         status = manager?.connection.status ?? .invalid
         if let statusObserver { NotificationCenter.default.removeObserver(statusObserver) }
         guard let connection = manager?.connection else { return }
@@ -219,6 +434,7 @@ final class VPNController {
         let previous = status
         status = manager?.connection.status ?? .invalid
         logger.notice("VPN-Status \(self.status.rawValue, privacy: .public)")
+        if status != previous { onStatusChange?(status, previous) }
         guard status == .disconnected, previous != .disconnected, let connection = manager?.connection else { return }
         // The extension's reason for ending, e.g. a rejected login.
         Task {
@@ -227,6 +443,7 @@ final class VPNController {
                 try await connection.fetchLastDisconnectError()
             } catch {
                 lastError = error.localizedDescription
+                onEvent?(error.localizedDescription, true)
                 logger.error("Tunnel beendet: \(error.localizedDescription, privacy: .public)")
                 let nsError = error as NSError
                 if nsError.domain == TunnelErrorCode.domain, nsError.code == TunnelErrorCode.reauthenticationRequired {
@@ -285,5 +502,6 @@ final class VPNController {
         }
         logger.error("VPN \(context, privacy: .public): \(message, privacy: .public)")
         lastError = message
+        onEvent?(message, true)
     }
 }

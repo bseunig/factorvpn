@@ -11,7 +11,7 @@ nonisolated protocol TunnelXPCProtocol {
 
 nonisolated enum XPCWire {
     /// Raised whenever request or response shapes change. App and extension must match.
-    static let protocolVersion = 3
+    static let protocolVersion = 4
     static let maxMessageSize = 64 * 1024
     /// Profiles embed certificates and keys; 256 KiB leaves room without inviting abuse.
     static let maxSecretsSize = SecretPayload.maxSize
@@ -33,6 +33,8 @@ nonisolated enum XPCRequest: Codable, Sendable, Equatable {
     case onDemandCopyExists(connectionID: String)
     /// Counts only, for the acceptance tests: what the extension still holds.
     case diagnostics
+    /// Session log entries of the caller's own sessions with a sequence number above `after`.
+    case log(after: Int)
 }
 
 /// When the app asks for Touch ID or the password (SPEC 5.2).
@@ -49,7 +51,26 @@ nonisolated enum AuthMode: String, Codable, Sendable, CaseIterable {
     case passwordOnly
     case passwordCode
     case codePassword
+    /// The code goes into the protocol's own answer field (`static-challenge`, SPEC 4.3).
+    case staticChallenge
     case certificateOnly
+
+    var usesTOTP: Bool { self == .passwordCode || self == .codePassword || self == .staticChallenge }
+    var usesPassword: Bool { self != .certificateOnly }
+}
+
+/// Which pushed routes the tunnel takes over (SPEC 8.4).
+nonisolated enum RoutingMode: String, Codable, Sendable, CaseIterable {
+    case serverDefault
+    case allTraffic
+    case serverRoutesOnly
+}
+
+/// One `remote` of the profile, chosen by the user.
+nonisolated struct RemoteChoice: Codable, Sendable, Hashable {
+    var host: String
+    var port: String
+    var proto: String
 }
 
 /// Everything about a session except its secrets.
@@ -60,8 +81,58 @@ nonisolated struct SessionRequest: Codable, Sendable, Equatable {
     var totp = TOTPParameters()
     var policy: CredentialPolicy = .onConnect
     var allowCompatibilityCiphers = false
+    var remote: RemoteChoice?
+    /// "udp" or "tcp"; nil keeps the profile's (or the chosen remote's) protocol.
+    var forcedProtocol: String?
+    var routing: RoutingMode = .serverDefault
+    /// Seconds for the first connection (SPEC 8.6 "Zeitlimit").
+    var connectTimeout = 30
+    var reconnectAutomatically = true
+    /// Also keeps the core's own lines in the session log.
+    var verboseLog = false
 
-    var usesTOTP: Bool { authMode == .passwordCode || authMode == .codePassword }
+    var usesTOTP: Bool { authMode.usesTOTP }
+
+    init(connectionID: String, username: String, authMode: AuthMode, totp: TOTPParameters = TOTPParameters(),
+         policy: CredentialPolicy = .onConnect, allowCompatibilityCiphers: Bool = false) {
+        self.connectionID = connectionID
+        self.username = username
+        self.authMode = authMode
+        self.totp = totp
+        self.policy = policy
+        self.allowCompatibilityCiphers = allowCompatibilityCiphers
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case connectionID, username, authMode, totp, policy, allowCompatibilityCiphers, remote, forcedProtocol,
+             routing, connectTimeout, reconnectAutomatically, verboseLog
+    }
+
+    /// Fields added later are optional, so an On-Demand copy written by an older build still loads.
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        connectionID = try c.decode(String.self, forKey: .connectionID)
+        username = try c.decode(String.self, forKey: .username)
+        authMode = try c.decode(AuthMode.self, forKey: .authMode)
+        totp = try c.decodeIfPresent(TOTPParameters.self, forKey: .totp) ?? TOTPParameters()
+        policy = try c.decodeIfPresent(CredentialPolicy.self, forKey: .policy) ?? .onConnect
+        allowCompatibilityCiphers = try c.decodeIfPresent(Bool.self, forKey: .allowCompatibilityCiphers) ?? false
+        remote = try c.decodeIfPresent(RemoteChoice.self, forKey: .remote)
+        forcedProtocol = try c.decodeIfPresent(String.self, forKey: .forcedProtocol)
+        routing = try c.decodeIfPresent(RoutingMode.self, forKey: .routing) ?? .serverDefault
+        connectTimeout = try c.decodeIfPresent(Int.self, forKey: .connectTimeout) ?? 30
+        reconnectAutomatically = try c.decodeIfPresent(Bool.self, forKey: .reconnectAutomatically) ?? true
+        verboseLog = try c.decodeIfPresent(Bool.self, forKey: .verboseLog) ?? false
+    }
+}
+
+nonisolated struct TunnelLogEntry: Codable, Sendable, Equatable, Identifiable {
+    var sequence: Int
+    var date: Date
+    var isError: Bool
+    var message: String
+
+    var id: Int { sequence }
 }
 
 nonisolated struct DiagnosticsInfo: Codable, Sendable, Equatable {
@@ -86,6 +157,10 @@ nonisolated struct TunnelStatus: Codable, Sendable, Equatable {
     var serverProtocol: String?
     var bytesIn: Int64 = 0
     var bytesOut: Int64 = 0
+    /// From the core's handshake log (SPEC 6): e.g. "TLSv1.3", "TLS_AES_256_GCM_SHA384", "AES-256-GCM".
+    var tlsVersion: String?
+    var tlsCipher: String?
+    var dataCipher: String?
     var lastError: String?
 
     static let idle = TunnelStatus(state: .idle, ownedByCaller: false)
@@ -118,6 +193,7 @@ nonisolated enum XPCResponse: Codable, Sendable, Equatable {
     case status(TunnelStatus)
     case flag(Bool)
     case diagnostics(DiagnosticsInfo)
+    case log([TunnelLogEntry])
     case failure(XPCFailure)
 }
 

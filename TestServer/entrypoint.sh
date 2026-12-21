@@ -40,6 +40,7 @@ profile udp udp 1194 ''
 profile udp-nocache udp 1194 'auth-nocache\n'
 profile udp-cbc udp 1194 'data-ciphers AES-256-CBC\nauth SHA256\n'
 profile tcp-tc2 tcp 1195 "<tls-crypt-v2>\n$(cat "$PKI/tc2-client.key")\n</tls-crypt-v2>\n"
+profile udp-static-challenge udp 1194 'static-challenge "Code aus der Authenticator-App" 1\n'
 profile reject-bf-cbc udp 1194 'cipher BF-CBC\ndata-ciphers BF-CBC\n'
 {
   printf 'dev tun\nremote 127.0.0.1 1194\nifconfig 10.9.0.2 10.9.0.1\n'
@@ -58,6 +59,7 @@ case "$VARIANT" in
   4) ORDER=code-password ;;
   5) PROTO=tcp-server; PORT=1195; EXTRA="tls-crypt-v2 $PKI/tc2-server.key\n" ;;
   6) EXTRA='data-ciphers AES-256-CBC\nauth SHA256\n' ;;
+  8) ORDER=static-challenge ;;
   *) echo "Unbekannte Variante $VARIANT" >&2; exit 1 ;;
 esac
 printf 'ORDER=%s\nREJECT_REUSED=%s\n' "$ORDER" "$REJECT_REUSED" > "$RUN/auth.env"

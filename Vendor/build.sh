@@ -19,7 +19,14 @@ work=$out/work
 stamp_file=$out/stamp
 stamp="openssl=$OPENSSL_VERSION asio=$ASIO_VERSION core=$CORE_COMMIT target=$DEPLOYMENT_TARGET patches=$(cat $vendor/patches/*.patch | shasum -a 256 | cut -c1-16)"
 
+# The core sits on a system header path, and Xcode does not track changes there. A define
+# derived from the stamp changes the compiler flags, so every bridge file is compiled again.
+write_core_stamp() {
+  print -r -- "OPENVPN_CORE_STAMP = $(print -rn -- $stamp | shasum -a 256 | cut -c1-16)" > $out/core-stamp.xcconfig
+}
+
 if [[ -f $stamp_file && $(<$stamp_file) == $stamp && ${1:-} != --force ]]; then
+  write_core_stamp
   print "Vendor/build ist aktuell ($stamp)."
   exit 0
 fi
@@ -62,7 +69,7 @@ for p in $vendor/patches/*.patch; do
   print "Patch ${p:t}"
   apply_patch $out/openvpn3 $p
 done
-grep -q passwordProvider $out/openvpn3/client/ovpncli.hpp || { print -u2 "FEHLER: otp-hook.patch fehlt"; exit 1; }
+grep -q responseProvider $out/openvpn3/client/ovpncli.hpp || { print -u2 "FEHLER: otp-hook.patch fehlt"; exit 1; }
 
 # --- asio (header-only) with the Core's patches ---
 fetch https://github.com/chriskohlhoff/asio/archive/$ASIO_VERSION.tar.gz $ASIO_VERSION.tar.gz $ASIO_SHA256
@@ -100,4 +107,5 @@ done
 
 rm -rf $work
 print -r -- $stamp > $stamp_file
+write_core_stamp
 print "Fertig: $out ($stamp)"

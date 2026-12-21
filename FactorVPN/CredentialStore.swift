@@ -2,21 +2,6 @@ import Foundation
 import LocalAuthentication
 import Security
 
-/// Non-secret settings of a saved connection. They live in the attributes of its keychain item, so
-/// the stage is derived from the item and not from UserDefaults (SPEC 5.3).
-nonisolated struct ConnectionSettings: Codable, Sendable, Equatable {
-    var username: String
-    var authMode: AuthMode
-    var totp = TOTPParameters()
-    var policy: CredentialPolicy
-    var allowCompatibilityCiphers = false
-
-    func sessionRequest(connectionID: String) -> SessionRequest {
-        SessionRequest(connectionID: connectionID, username: username, authMode: authMode, totp: totp,
-                       policy: policy, allowCompatibilityCiphers: allowCompatibilityCiphers)
-    }
-}
-
 /// One Data-Protection keychain item per connection with profile, password, TOTP secret and key
 /// passphrase (SPEC 5.1), so one prompt is enough. The non-secret settings sit in a second,
 /// unprotected item: macOS asks for authentication even to read the attributes of a protected item.
@@ -133,6 +118,41 @@ nonisolated enum CredentialStore {
             return .success((settings, try secrets(connectionID, reason: reason)))
         } catch {
             return .failure(error)
+        }
+    }
+
+    /// IDs and settings of all saved connections; never asks for authentication.
+    static func allConnectionIDs() throws(StoreError) -> [String] {
+        var query = baseQuery("", service: settingsService)
+        query.removeValue(forKey: kSecAttrAccount as String)
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
+        query[kSecReturnAttributes as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = result as? [[String: Any]] else { throw .keychain(status) }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
+    }
+
+    /// Changes only the unprotected settings item. The stage cannot change this way.
+    static func updateSettings(_ connectionID: String, name: String, settings: ConnectionSettings) throws(StoreError) {
+        var current = try self.settings(connectionID)
+        var updated = settings
+        updated.policy = current.policy
+        current = updated
+        guard let encoded = try? JSONEncoder().encode(current) else { throw .corrupt }
+        let attributes: [String: Any] = [kSecValueData as String: encoded, kSecAttrLabel as String: name]
+        let status = SecItemUpdate(baseQuery(connectionID, service: settingsService) as CFDictionary, attributes as CFDictionary)
+        guard status == errSecSuccess else { throw .keychain(status) }
+    }
+
+    /// Removes every item of this app, for "FactorVPN vollständig entfernen".
+    static func deleteAll() throws(StoreError) {
+        for service in [service, settingsService] {
+            var query = baseQuery("", service: service)
+            query.removeValue(forKey: kSecAttrAccount as String)
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw .keychain(status) }
         }
     }
 

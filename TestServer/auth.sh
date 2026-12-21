@@ -12,7 +12,13 @@ pass=$(sed -n 2p "$1")
 [ "$user" = "$USER_NAME" ] || { log result=reject reason=user; exit 1; }
 [ ${#pass} -gt 6 ] || { log result=reject reason=format; exit 1; }
 
-if [ "$ORDER" = code-password ]; then
+if [ "$ORDER" = static-challenge ]; then
+  # Static challenge: "SCRV1:<base64 password>:<base64 response>"; the response is the code.
+  case $pass in SCRV1:*:*) ;; *) log result=reject reason=format; exit 1 ;; esac
+  rest=${pass#SCRV1:}
+  base=$(printf '%s' "${rest%%:*}" | base64 -d 2>/dev/null)
+  code=$(printf '%s' "${rest#*:}" | base64 -d 2>/dev/null)
+elif [ "$ORDER" = code-password ]; then
   rest=${pass#??????}; code=${pass%"$rest"}; base=$rest
 else
   rest=${pass%??????}; code=${pass#"$rest"}; base=$rest
@@ -29,7 +35,7 @@ for c in $(oathtool --totp -b -N "@$((now - 30))" -w 2 "$SECRET"); do
       fi
       echo "$counter" >> /run/factorvpn/used
     fi
-    log result=ok kind=code
+    log result=ok kind=code order=$ORDER
     exit 0
   fi
   counter=$((counter + 1))

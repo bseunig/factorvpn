@@ -37,6 +37,18 @@ NS_SWIFT_SENDABLE
 @property (nonatomic) BOOL disableClientCertificate;
 /// Seconds; 0 retries forever.
 @property (nonatomic) NSInteger connectTimeout;
+/// One of the profile's `remote` hosts, chosen by the user; nil uses the profile's order.
+@property (nonatomic, copy, nullable) NSString *serverOverride;
+@property (nonatomic, copy, nullable) NSString *portOverride;
+/// "udp" or "tcp" to force the transport; nil keeps the profile's.
+@property (nonatomic, copy, nullable) NSString *protocolOverride;
+@end
+
+NS_SWIFT_SENDABLE
+@interface OVPNServerEntry : NSObject
+@property (nonatomic, readonly, copy) NSString *server;
+@property (nonatomic, readonly, copy) NSString *friendlyName;
+- (instancetype)init NS_UNAVAILABLE;
 @end
 
 NS_SWIFT_SENDABLE
@@ -50,6 +62,10 @@ NS_SWIFT_SENDABLE
 @property (nonatomic, readonly, copy) NSString *remoteHost;
 @property (nonatomic, readonly, copy) NSString *remotePort;
 @property (nonatomic, readonly, copy) NSString *remoteProtocol;
+@property (nonatomic, readonly) BOOL privateKeyPasswordRequired;
+@property (nonatomic, readonly, copy) NSString *friendlyName;
+@property (nonatomic, readonly, copy) NSString *userlockedUsername;
+@property (nonatomic, readonly, copy) NSArray<OVPNServerEntry *> *serverList;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
@@ -123,6 +139,9 @@ NS_SWIFT_SENDABLE
 - (nullable OVPNStatus *)provideUsername:(NSString *)username passwordProvider:(OVPNPasswordProvider)provider;
 - (nullable OVPNStatus *)provideUsername:(NSString *)username passwordData:(NSData *)password;
 - (nullable OVPNStatus *)provideUsername:(NSString *)username passwordDataProvider:(OVPNPasswordDataProvider)provider;
+/// Static challenge: a fixed password and an answer computed for every handshake (e.g. a TOTP code).
+- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordData:(NSData *)password
+                    responseDataProvider:(OVPNPasswordDataProvider)responseProvider;
 - (OVPNStatus *)connect;
 - (void)stop;
 - (void)reconnectAfter:(NSInteger)seconds;

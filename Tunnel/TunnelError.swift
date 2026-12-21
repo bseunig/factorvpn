@@ -17,6 +17,8 @@ nonisolated enum TunnelError: Error, LocalizedError, CustomNSError, Equatable {
     case reauthenticationRequired
     /// Two rejected codes; On-Demand must not keep trying (SPEC 4.4).
     case authenticationLockedOut
+    /// Lost while "Automatisch neu verbinden" is off.
+    case connectionLost
 
     static let errorDomain = TunnelErrorCode.domain
 
@@ -34,6 +36,7 @@ nonisolated enum TunnelError: Error, LocalizedError, CustomNSError, Equatable {
         case .connectionTimeout: 11
         case .reauthenticationRequired: TunnelErrorCode.reauthenticationRequired
         case .authenticationLockedOut: TunnelErrorCode.authenticationLockedOut
+        case .connectionLost: 13
         }
     }
 
@@ -65,6 +68,8 @@ nonisolated enum TunnelError: Error, LocalizedError, CustomNSError, Equatable {
             String(localized: "Die Verbindung wurde unterbrochen. Für diese Verbindung ist zum Neuverbinden eine Anmeldung nötig.")
         case .authenticationLockedOut:
             String(localized: "Die Anmeldung wurde zuletzt abgelehnt. Bitte in FactorVPN neu verbinden.")
+        case .connectionLost:
+            String(localized: "Die Verbindung wurde unterbrochen. Automatisches Neuverbinden ist ausgeschaltet.")
         }
     }
 

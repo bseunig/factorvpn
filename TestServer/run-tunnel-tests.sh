@@ -2,7 +2,7 @@
 # Acceptance of Etappe 3: real tunnel through the System Extension against the Docker test server.
 #   TestServer/run-tunnel-tests.sh [--activate] [split|full ...]
 # Needs the Debug build in /Applications (Scripts/install-debug-build.sh), FactorVPN not running,
-# and the VPN configuration "FactorVPN Test". The full tunnel routes all traffic of this Mac into
+# and the VPN configuration "FactorVPN". The full tunnel routes all traffic of this Mac into
 # the test container for about a minute; a watchdog stops the tunnel after 150 s in any case.
 set -uo pipefail
 root=${0:A:h:h}
@@ -14,7 +14,9 @@ if [[ ${1:-} == --activate ]]; then activate=1; shift; fi
 modes=($@)
 if (( ! $#modes )); then modes=(split full); fi
 
-service="FactorVPN Test"
+# The app's VPN configuration by its service ID: the name changed from "FactorVPN Test" to "FactorVPN"
+# in stage 5 and only follows when the app saves the configuration again.
+service=$(scutil --nc list | awk '/\[VPN:dev\.seunig\.FactorVPN\]/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9A-F-]{36}$/) { print $i; exit } }')
 app=/Applications/FactorVPN.app
 container=factorvpn-testserver
 out=$root/build/tunnel-tests/$(date +%Y%m%d-%H%M%S)
@@ -23,7 +25,7 @@ failures=0
 probe=
 
 pgrep -qf "$app/Contents/MacOS/FactorVPN" && { print -u2 "FactorVPN läuft noch; bitte beenden"; exit 2; }
-scutil --nc status $service >/dev/null 2>&1 || { print -u2 "VPN-Konfiguration \"$service\" fehlt"; exit 2; }
+[[ -n $service ]] && scutil --nc status $service >/dev/null 2>&1 || { print -u2 "VPN-Konfiguration von FactorVPN fehlt"; exit 2; }
 
 check() { # name condition-result detail
   if [[ $2 == 0 ]]; then print "BESTANDEN  $1${3:+ ($3)}"; else print "FEHLER     $1${3:+ ($3)}"; failures=$((failures + 1)); fi

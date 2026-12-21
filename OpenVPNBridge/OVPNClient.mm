@@ -299,6 +299,22 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
 }
 @end
 
+@interface OVPNServerEntry ()
+- (instancetype)initWithServer:(NSString *)server friendlyName:(NSString *)friendlyName;
+@end
+
+@implementation OVPNServerEntry
+- (instancetype)initWithServer:(NSString *)server friendlyName:(NSString *)friendlyName
+{
+    if ((self = [super init]))
+    {
+        _server = [server copy];
+        _friendlyName = [friendlyName copy];
+    }
+    return self;
+}
+@end
+
 @interface OVPNProfileInfo ()
 - (instancetype)initWithEval:(const ClientAPI::EvalConfig &)eval;
 - (instancetype)initWithError:(NSString *)message;
@@ -318,6 +334,13 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
         _remoteHost = ToNS(eval.remoteHost);
         _remotePort = ToNS(eval.remotePort);
         _remoteProtocol = ToNS(eval.remoteProto);
+        _privateKeyPasswordRequired = eval.privateKeyPasswordRequired;
+        _friendlyName = ToNS(eval.friendlyName);
+        _userlockedUsername = ToNS(eval.userlockedUsername);
+        NSMutableArray<OVPNServerEntry *> *servers = [NSMutableArray arrayWithCapacity:eval.serverList.size()];
+        for (const auto &entry : eval.serverList)
+            [servers addObject:[[OVPNServerEntry alloc] initWithServer:ToNS(entry.server) friendlyName:ToNS(entry.friendlyName)]];
+        _serverList = servers;
     }
     return self;
 }
@@ -332,6 +355,9 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
         _remoteHost = @"";
         _remotePort = @"";
         _remoteProtocol = @"";
+        _friendlyName = @"";
+        _userlockedUsername = @"";
+        _serverList = @[];
     }
     return self;
 }
@@ -441,6 +467,12 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
         config.connTimeout = static_cast<int>(configuration.connectTimeout);
         config.disableClientCert = configuration.disableClientCertificate;
         config.enableNonPreferredDCAlgorithms = configuration.allowNonPreferredDataCiphers;
+        if (configuration.serverOverride)
+            config.serverOverride = ToStd(configuration.serverOverride);
+        if (configuration.portOverride)
+            config.portOverride = ToStd(configuration.portOverride);
+        if (configuration.protocolOverride)
+            config.protoOverride = ToStd(configuration.protocolOverride);
         // Fixed by SPEC 6; not configurable per profile.
         config.enableLegacyAlgorithms = false;
         config.tlsVersionMinOverride = "tls_1_2";
@@ -522,6 +554,25 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
             std::string password = FromData(data);
             WipeIfMutable(data);
             return password;
+        }
+    };
+    return [self provideCreds:creds];
+}
+
+- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordData:(NSData *)password
+                    responseDataProvider:(OVPNPasswordDataProvider)responseProvider
+{
+    ClientAPI::ProvideCreds creds;
+    creds.username = ToStd(username);
+    creds.password = FromData(password);
+    OVPNPasswordDataProvider block = [responseProvider copy];
+    creds.responseProvider = [block]() -> std::string {
+        @autoreleasepool
+        {
+            NSMutableData *data = block();
+            std::string response = FromData(data);
+            WipeIfMutable(data);
+            return response;
         }
     };
     return [self provideCreds:creds];

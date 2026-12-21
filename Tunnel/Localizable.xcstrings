@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
+    "Anmeldung vom Server abgelehnt" : {
+
+    },
     "Das Profil wurde abgelehnt: %@" : {
 
     },
@@ -22,6 +25,9 @@
     "Die Netzwerkeinstellungen ließen sich nicht setzen: %@" : {
 
     },
+    "Die Verbindung wurde unterbrochen. Automatisches Neuverbinden ist ausgeschaltet." : {
+
+    },
     "Die Verbindung wurde unterbrochen. Für diese Verbindung ist zum Neuverbinden eine Anmeldung nötig." : {
 
     },
@@ -34,13 +40,31 @@
     "Für diese Anmeldeart fehlt das TOTP-Secret." : {
 
     },
+    "Neuer Aufbau nach %@" : {
+
+    },
+    "Neuer Versuch in %lld s im nächsten Zeitfenster des Codes" : {
+
+    },
+    "Sitzung beendet" : {
+
+    },
     "Verbindung beendet" : {
 
     },
     "Verbindung fehlgeschlagen: %@" : {
 
     },
+    "Verbindung unterbrochen" : {
+
+    },
+    "Verbindung wird aufgebaut" : {
+
+    },
     "Verbindungen werden über die App FactorVPN gestartet." : {
+
+    },
+    "Verbunden" : {
 
     }
   },

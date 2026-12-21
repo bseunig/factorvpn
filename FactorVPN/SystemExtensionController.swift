@@ -17,25 +17,46 @@ final class SystemExtensionController: NSObject, OSSystemExtensionRequestDelegat
     }
 
     private enum RequestKind {
-        case activation, deactivation
+        case activation, deactivation, properties
     }
 
     private(set) var state: State = .unknown
+    let simulated: Bool
+
+    init(simulated: Bool = false) {
+        self.simulated = simulated
+        super.init()
+        if simulated { state = .active }
+    }
     private var pendingRequests: [ObjectIdentifier: RequestKind] = [:]
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "sysext")
 
+    /// Asks the system for the current state without changing anything (SPEC 8.3: resume later).
+    func refresh() {
+        guard !simulated else { return }
+        submit(.propertiesRequest(forExtensionWithIdentifier: Identifiers.extensionBundleID, queue: .main), kind: .properties)
+    }
+
     func activate() {
+        if simulated {
+            state = .active
+            return
+        }
         logger.notice("Aktivierung der System Extension angefordert")
         submit(.activationRequest(forExtensionWithIdentifier: Identifiers.extensionBundleID, queue: .main), kind: .activation)
     }
 
     func deactivate() {
+        if simulated {
+            state = .deactivated
+            return
+        }
         logger.notice("Deaktivierung der System Extension angefordert")
         submit(.deactivationRequest(forExtensionWithIdentifier: Identifiers.extensionBundleID, queue: .main), kind: .deactivation)
     }
 
     private func submit(_ request: OSSystemExtensionRequest, kind: RequestKind) {
-        state = .requesting
+        if kind != .properties { state = .requesting }
         pendingRequests[ObjectIdentifier(request)] = kind
         request.delegate = self
         OSSystemExtensionManager.shared.submitRequest(request)
@@ -53,6 +74,26 @@ final class SystemExtensionController: NSObject, OSSystemExtensionRequestDelegat
         return action
     }
 
+    func request(_ request: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
+        pendingRequests.removeValue(forKey: ObjectIdentifier(request))
+        // The bundled build counts; older versions may still be listed until a restart.
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        let own = properties.filter { $0.bundleVersion == build }
+        let found = own.isEmpty ? properties : own
+        logger.notice("Extension-Zustand: \(properties.count, privacy: .public) Fassung(en), eigene \(own.count, privacy: .public)")
+        guard state != .requesting else { return }
+        if found.contains(where: { $0.isEnabled && !$0.isUninstalling && $0.bundleVersion == build }) {
+            state = .active
+        } else if found.contains(where: \.isAwaitingUserApproval) {
+            state = .needsApproval
+        } else if found.contains(where: \.isEnabled) {
+            // Another build is active; activating replaces it.
+            state = .unknown
+        } else {
+            state = .unknown
+        }
+    }
+
     func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {
         logger.notice("System Extension wartet auf Freigabe")
         state = .needsApproval
@@ -60,6 +101,7 @@ final class SystemExtensionController: NSObject, OSSystemExtensionRequestDelegat
 
     func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
         let kind = pendingRequests.removeValue(forKey: ObjectIdentifier(request))
+        guard kind != .properties else { return }
         switch result {
         case .completed:
             logger.notice("Anfrage an die System Extension abgeschlossen")
@@ -73,7 +115,8 @@ final class SystemExtensionController: NSObject, OSSystemExtensionRequestDelegat
     }
 
     func request(_ request: OSSystemExtensionRequest, didFailWithError error: any Error) {
-        pendingRequests.removeValue(forKey: ObjectIdentifier(request))
+        let kind = pendingRequests.removeValue(forKey: ObjectIdentifier(request))
+        guard kind != .properties else { return }
         logger.error("Anfrage an die System Extension fehlgeschlagen: \(error.localizedDescription, privacy: .public)")
         state = .failed(error.localizedDescription)
     }
