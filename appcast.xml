@@ -1,0 +1,29 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>FactorVPN</title>
+        <sparkle:bundleIdentifier>dev.seunig.FactorVPN</sparkle:bundleIdentifier>
+        <item>
+            <title>1.0</title>
+            <pubDate>Mon, 21 Dec 2026 23:20:43 +0100</pubDate>
+            <link>https://github.com/bseunig/factorvpn</link>
+            <sparkle:version>1797891575</sparkle:version>
+            <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[Erste veröffentlichte Fassung von FactorVPN.
+
+- OpenVPN-Verbindungen mit Passwort, Zertifikat und automatisch erzeugtem Einmalcode (TOTP)
+- Zugangsdaten im Schlüsselbund, auf Wunsch mit Touch ID bei jedem Verbinden
+- On-Demand, Neuverbinden nach Ruhezustand und Netzwechsel
+- Signierte automatische Updates, die eine laufende Verbindung nicht unterbrechen
+
+Benötigt macOS 27 auf einem Mac mit Apple-Chip.
+]]></description>
+            <enclosure url="https://github.com/bseunig/factorvpn/releases/download/v1.0/FactorVPN-1.0.dmg" length="9223928" type="application/octet-stream" sparkle:edSignature="j8cU/NPO9y7d1P1OC+4rGHq713EBlonOSN6HVM9b8K/wVyNNPp2wpstJXpyFp7sRs5DGisCzZ7D3tCwrerXvBg=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: NZH2BsV2mVlYzXc94uETcDaJ8ESUFhGcguVJM5Nwqs6UjUxUoW0wZ4xWM7ZKXSu8QzLkjD0xseTBthyQFbiQAw==
+length: 1674
+-->
