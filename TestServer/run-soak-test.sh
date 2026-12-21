@@ -3,8 +3,10 @@
 #   TestServer/run-soak-test.sh [variant ...]      default: 3 2, each SOAK_MINUTES (60) long
 # Variant 3 needs a fresh, unused code for every renegotiation; variant 2 renews with the auth token.
 # Passes when the tunnel stays connected the whole time: no state other than Connected, the same
-# extension process, no reconnect, at least one successful renegotiation per 70 s, no rejected
-# login, under 1 % ping loss through the tunnel. caffeinate keeps the Mac awake; keep the lid open
+# extension process, at least one successful renegotiation per 70 s, no rejected login, under 1 %
+# ping loss through the tunnel, and no reconnect except the one the server forces when its auth token
+# expires (variant 2: auth-gen-token 600). That one must follow the server's "token expired", log in
+# again with a fresh code without the app, and be back within 3 s. caffeinate keeps the Mac awake; keep the lid open
 # or an external display connected. Needs the Debug build in /Applications, FactorVPN not running,
 # Scripts/xpc-probe.sh run once, OrbStack.
 set -uo pipefail
@@ -19,6 +21,32 @@ variants=($@)
 prepare_server
 caffeinate -i -s -w $$ &!
 trap 'docker rm -f $container >/dev/null 2>&1; kill ${ping_pid:-} 2>/dev/null' EXIT
+
+# Prints: reconnects, those without a token expiry at the server in the 3 s before, longest gap from
+# the expiry to CONNECTED, 1 if the last reconnect never finished. The server's log gives the start:
+# the client's core lines are private and Info messages do not survive the hour.
+reconnects() { # server-log (docker logs --timestamps) client-log
+  awk '
+    function day(x) { return x - 86400 * int(x / 86400) }
+    function t(s,   a, zone) {   # "HH:MM:SS.ffffff" + "Z" or "+hhmm" as seconds of the UTC day
+      split(substr(s, 1, 15), a, ":"); zone = 0
+      if (match(s, /[+-][0-9][0-9][0-9][0-9]$/))
+        zone = (substr(s, RSTART, 1) == "-" ? -1 : 1) * (substr(s, RSTART + 1, 2) * 3600 + substr(s, RSTART + 3, 2) * 60)
+      return day(a[1] * 3600 + a[2] * 60 + a[3] - zone + 86400)
+    }
+    NR == FNR { if (/auth-token from client expired/) expiry[++m] = t(substr($1, 12)); next }
+    /Ereignis RECONNECTING/ {
+      n++; waiting = 1; start = -1; now = t($2)
+      for (i = 1; i <= m; i++) if (!used[i] && day(now - expiry[i] + 86400) <= 3) { start = expiry[i]; used[i] = 1; break }
+      if (start < 0) unexplained++
+      next
+    }
+    /Ereignis CONNECTED/ && waiting {
+      if (start >= 0) { gap = day(t($2) - start + 86400); if (gap > max) max = gap }
+      waiting = 0
+    }
+    END { printf "%d %d %.2f %d", n, unexplained, max, waiting }' $1 $2
+}
 
 soak() { # variant
   local variant=$1 since pid start_rss end_rss samples=0 bad=0 pid_changes=0 last_state
@@ -35,7 +63,7 @@ soak() { # variant
   app_running; check "Variante $variant: App beendet" $(( $? == 0 ))
   pid=$(extension_pid); start_rss=$(ps -o rss= -p $pid | tr -d ' ')
   local ok_before=$(server_count "result=ok") resets_before=$(server_count "TLS: soft reset")
-  local rejects_before=$(server_count "result=reject")
+  local rejects_before=$(server_count "result=reject") expired_before=$(server_count "auth-token from client expired")
   ping -i 1 -t $((minutes * 60)) 10.8.0.1 > $out/ping-$variant.txt 2>&1 &
   ping_pid=$!
   local end=$(( SECONDS + minutes * 60 )) next_report=$(( SECONDS + 600 ))
@@ -55,7 +83,7 @@ soak() { # variant
   wait $ping_pid 2>/dev/null; ping_pid=
   end_rss=$(ps -o rss= -p $pid | tr -d ' ')
   logs_since "$since" > $out/client-$variant.log
-  docker logs $container > $out/server-$variant.log 2>&1
+  docker logs --timestamps $container > $out/server-$variant.log 2>&1
 
   local resets=$(( $(server_count "TLS: soft reset") - resets_before ))
   local auths=$(( $(server_count "result=ok") - ok_before ))
@@ -65,8 +93,14 @@ soak() { # variant
   check "Variante $variant: dieselbe Extension" $(( pid_changes > 0 )) "$pid_changes Wechsel"
   check "Variante $variant: Neuverhandlungen" $(( resets < expected )) "$resets, erwartet mindestens $expected"
   check "Variante $variant: keine abgelehnte Anmeldung" $(( rejects > 0 )) "$auths angenommen, $rejects abgelehnt"
-  grep -qE "Ereignis (RECONNECTING|DISCONNECTED)|Neuverbinden nach|verlangt eine neue Anmeldung" $out/client-$variant.log; rc=$?
-  check "Variante $variant: kein Neuverbinden in der Extension" $(( rc == 0 ))
+  local expired=$(( $(server_count "auth-token from client expired") - expired_before ))
+  grep -qE "Ereignis DISCONNECTED|Neuverbinden nach|verlangt eine neue Anmeldung" $out/client-$variant.log; rc=$?
+  check "Variante $variant: kein Abbruch und keine Neuverbindung durch die Extension" $(( rc == 0 ))
+  local result=$(reconnects $out/server-$variant.log $out/client-$variant.log)
+  local count=${result[(w)1]} unexplained=${result[(w)2]} longest=${result[(w)3]} pending=${result[(w)4]}
+  check "Variante $variant: Neuverbindungen nur nach Ablauf des Tokens" $(( unexplained > 0 || pending > 0 || count != expired )) \
+    "$count Neuverbindungen, $expired abgelaufene Tokens am Server"
+  (( count )) && check "Variante $variant: Unterbrechung je Neuanmeldung höchstens 3 s" $(( longest > 3.0 )) "längste ${longest} s"
   local loss=$(awk -F', ' '/packet loss/ { for (i = 1; i <= NF; i++) if ($i ~ /packet loss/) { sub(/%.*/, "", $i); print $i } }' $out/ping-$variant.txt)
   check "Variante $variant: Paketverlust unter 1 %" $([[ -n $loss ]] && (( loss < 1.0 )); print $?) "${loss:-?} % ($(grep -E 'packets transmitted' $out/ping-$variant.txt))"
   note "Variante $variant: Speicher der Extension $start_rss KB → $end_rss KB"
