@@ -65,9 +65,6 @@ final class UpdateController: NSObject, SPUUpdaterDelegate, SPUStandardUserDrive
             },
         ]
         logger.notice("Update-Funktion gestartet")
-        // Sparkle leaves out the check when it runs for the first time; a menu bar app may then stay
-        // open for weeks before the next launch.
-        if lastCheck == nil, updater.automaticallyChecksForUpdates { updater.checkForUpdatesInBackground() }
     }
 
     /// "Jetzt suchen": Sparkle shows progress and result itself.
