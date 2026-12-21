@@ -425,3 +425,12 @@ struct CoreEvaluationTests {
         #expect(result.error == nil, "\(result.error ?? "")")
     }
 }
+
+@Suite struct TextTests {
+    /// The plural comes from the String Catalog's variations, not from the format string.
+    @Test func connectionCountIsInflected() {
+        let locale = Locale(identifier: "de_DE")
+        #expect(String(localized: "\(1) Verbindungen", locale: locale) == "1 Verbindung")
+        #expect(String(localized: "\(3) Verbindungen", locale: locale) == "3 Verbindungen")
+    }
+}

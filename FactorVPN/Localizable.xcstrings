@@ -58,8 +58,27 @@
     "%lld s" : {
 
     },
-    "%lld Verbindung(en)" : {
-
+    "%lld Verbindungen" : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Verbindung"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Verbindungen"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld Zertifikat(e) im Profil lassen sich nicht lesen." : {
 
@@ -505,6 +524,9 @@
 
     },
     "Erweitert" : {
+
+    },
+    "Export fehlgeschlagen" : {
 
     },
     "Exportieren …" : {

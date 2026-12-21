@@ -48,8 +48,13 @@ struct LogView: View {
             }
         }
         .fileExporter(isPresented: $exporting, document: LogDocument(text: model.log.exportText(appBuild: model.appBuild)),
-                      contentType: .plainText, defaultFilename: "FactorVPN-Protokoll.txt") { _ in }
-        .frame(minWidth: 600, minHeight: 320)
+                      contentType: .plainText, defaultFilename: "FactorVPN-Protokoll.txt") { result in
+            if case .failure(let error) = result {
+                model.message = AppModel.Message(title: String(localized: "Export fehlgeschlagen"), text: error.localizedDescription)
+            }
+        }
+        // The expanded save sheet is almost 900 points wide; a narrower window cuts it off.
+        .frame(minWidth: 900, minHeight: 460)
     }
 }
 

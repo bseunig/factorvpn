@@ -30,7 +30,7 @@ struct FactorVPNApp: App {
         Window("Protokoll", id: "log") {
             LogView(model: model)
         }
-        .defaultSize(width: 760, height: 420)
+        .defaultSize(width: 900, height: 520)
         .keyboardShortcut("l", modifiers: [.command])
 
         Settings {

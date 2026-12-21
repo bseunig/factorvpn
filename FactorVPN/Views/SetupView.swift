@@ -90,7 +90,7 @@ struct SetupView: View {
             }
         case .profile:
             if !model.library.connections.isEmpty {
-                return .done(String(localized: "\(model.library.connections.count) Verbindung(en)"))
+                return .done(String(localized: "\(model.library.connections.count) Verbindungen"))
             }
             return model.setupStepsDone ? .open : .blocked
         }
