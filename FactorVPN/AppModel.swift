@@ -40,6 +40,7 @@ final class AppModel {
     let library: ConnectionLibrary
     let log = AppLog()
     let clipboard = ClipboardCode()
+    let updates = UpdateController()
 
     var selection: String?
     var sheet: Sheet?
@@ -49,6 +50,8 @@ final class AppModel {
     /// Set by the menu command; the main window asks for confirmation.
     var deleteRequest: String?
     var removalRequested = false
+    /// Everything is gone; the app only offers to quit now.
+    var removalFinished = false
     var searchRequested = false
     private(set) var tunnelStatus: TunnelStatus?
     /// nil until the first ping; false if the extension of this build does not answer.
@@ -56,6 +59,9 @@ final class AppModel {
     private(set) var extensionBuild: String?
     private(set) var xpcResult: String?
     private(set) var isRemoving = false
+    private(set) var extensionUpdate: ExtensionUpdateState = .idle
+    /// macOS wants a new approval after an update: the setup steps are shown again (SPEC 12.2).
+    private(set) var setupResumed = false
     private(set) var loginItemStatus: SMAppService.Status = .notRegistered
 
     let appBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
@@ -64,14 +70,17 @@ final class AppModel {
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var connectedBeforeSleep: String?
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var reconciliation: Task<Void, Never>?
+    @ObservationIgnored private let relaunchedInBackground: Bool
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "app")
 
     nonisolated static let debugConnectionID = "debug"
     nonisolated static let debugConnectionName = "Entwicklung"
     static let otherUserText = String(localized: "Ein anderer Benutzer dieses Macs ist gerade mit FactorVPN verbunden oder nutzt On-Demand. Es ist immer nur eine Verbindung möglich; sobald sie getrennt ist, können Sie sich verbinden.")
 
-    init(simulated: Bool = false, defaults: UserDefaults = .standard) {
+    init(simulated: Bool = false, defaults: UserDefaults = .standard, relaunchedInBackground: Bool = false) {
         self.simulated = simulated
+        self.relaunchedInBackground = relaunchedInBackground
         appSettings = AppSettings(defaults: defaults)
         systemExtension = SystemExtensionController(simulated: simulated)
         vpn = VPNController(simulated: simulated)
@@ -87,7 +96,19 @@ final class AppModel {
             if isError, self.appSettings.notifications { Notifier.post(title: String(localized: "FactorVPN"), body: text) }
         }
         vpn.onStatusChange = { [weak self] new, old in self?.statusChanged(new, from: old) }
-        if simulated { extensionReachable = true }
+        updates.mayInstallNow = { [weak self] in self?.mayInstallUpdate ?? false }
+        updates.onEvent = { [weak self] in self?.log.add($0, isError: $1) }
+        systemExtension.onActivated = { [weak self] in
+            Task {
+                await self?.checkExtension()
+                await self?.reconcileExtension()
+            }
+        }
+        if simulated {
+            extensionReachable = true
+        } else {
+            vpn.ensureExtension = { [weak self] in await self?.ensureCurrentExtension() ?? false }
+        }
     }
 
     static func currentLocation(bundle: Bundle = .main) -> Location {
@@ -113,7 +134,11 @@ final class AppModel {
     /// running tunnel is this user's; another user's tunnel is shown only as active (SPEC 5.5).
     var otherUserSession: Bool {
         guard vpn.status != .disconnected, vpn.status != .invalid else { return false }
-        return displayedTunnelStatus?.ownedByCaller == false
+        if let status = displayedTunnelStatus { return status.ownedByCaller == false }
+        // After an update the old extension still runs the tunnel and does not answer this app. The
+        // connection named in the configuration then tells whose tunnel it is.
+        guard !simulated, extensionReachable == false, let id = vpn.configuredConnectionID else { return false }
+        return library.connection(id) == nil
     }
 
     /// Another user's tunnel or On-Demand uses the shared configuration; this app must not change it.
@@ -145,7 +170,15 @@ final class AppModel {
 
     var extensionReady: Bool { extensionReachable == true }
     var setupStepsDone: Bool { location == .applications && extensionReady && vpn.configurationState == .installed }
-    var showsSetup: Bool { !appSettings.setupCompleted || location != .applications }
+    var showsSetup: Bool { !appSettings.setupCompleted || location != .applications || (setupResumed && !setupStepsDone) }
+
+    private var tunnelIsUp: Bool { vpn.status != .disconnected && vpn.status != .invalid }
+
+    /// SPEC 12.2: never end a running connection for an update, and never restart under the user's hands.
+    private var mayInstallUpdate: Bool {
+        !tunnelIsUp && !vpn.onDemandEnabled && !vpn.isAuthenticating && sheet == nil && !isRemoving
+            && reconciliation == nil && !NSApplication.shared.isActive
+    }
     var displayedTunnelStatus: TunnelStatus? { simulated ? vpn.simulatedTunnel : tunnelStatus }
 
     // MARK: - Launch
@@ -154,35 +187,39 @@ final class AppModel {
         guard !started else { return }
         started = true
         applyDockIcon()
+        // Hidden, not without a window: a click on the Dock icon has to bring the window back.
+        if relaunchedInBackground { NSApplication.shared.hide(nil) }
         refreshLoginItem()
         observeSystem()
         guard !simulated else {
             log.add(String(localized: "Simulation gestartet"))
             return
         }
-        systemExtension.refresh()
         await vpn.load()
         await library.reload()
+        await checkExtension()
         await refreshTunnelStatus()
+        await resumePausedOnDemand()
         if configurationUsedByOtherUser {
             log.add(String(localized: "Ein anderer Benutzer dieses Macs verwendet die VPN-Konfiguration; sie bleibt unverändert."))
-        } else {
-            await vpn.applyProtocolOptions(protocolOptions)
-            if await vpn.refreshConfiguration(savedByBuild: appSettings.configurationSavedByBuild, currentBuild: appBuild) {
-                log.add(String(localized: "VPN-Konfiguration für diesen Build neu gespeichert"))
-            }
-            if vpn.configurationState == .installed { appSettings.configurationSavedByBuild = appBuild }
         }
-        await checkExtension()
-        await refreshOnDemandCopyAfterBuildChange()
+        await reconcileExtension()
+        startUpdatesAfterSetup()
         if selection == nil {
             selection = appSettings.lastConnectionID.flatMap { library.connection($0)?.id } ?? library.connections.first?.id
         }
-        if appSettings.connectAtLaunch, let id = appSettings.lastConnectionID, library.connection(id) != nil,
+        if appSettings.connectAtLaunch, !relaunchedInBackground, let id = appSettings.lastConnectionID, library.connection(id) != nil,
            vpn.status == .disconnected, extensionReachable == true {
             log.add(String(localized: "Verbinden beim Start"))
             await connect(id)
         }
+    }
+
+    /// Development builds have no place in the update feed.
+    func startUpdatesAfterSetup() {
+        #if !DEBUG
+        if !showsSetup { updates.start() }
+        #endif
     }
 
     func checkExtension() async {
@@ -200,6 +237,153 @@ final class AppModel {
         }
     }
 
+    // MARK: - Extension after an app update (SPEC 12.2)
+
+    /// Compares the app with the active extension and replaces an older one as soon as no tunnel
+    /// runs. Callers share one run, so that connecting waits for a replacement already in progress.
+    func reconcileExtension() async {
+        guard !simulated, location == .applications, !isRemoving else { return }
+        if let reconciliation {
+            await reconciliation.value
+            return
+        }
+        let task = Task { await runReconciliation() }
+        reconciliation = task
+        await task.value
+        reconciliation = nil
+    }
+
+    private func runReconciliation() async {
+        if bundleWasReplaced {
+            extensionUpdate = .appReplaced
+            return
+        }
+        let enabled = await systemExtension.enabledBuild()
+        let action = ExtensionUpdateAction.decide(ownBuild: appBuild, enabledBuild: enabled, tunnelUp: tunnelIsUp,
+                                                  onDemand: vpn.onDemandEnabled, usedByOtherUser: configurationUsedByOtherUser)
+        logger.notice("Extension-Abgleich: App \(self.appBuild, privacy: .public), aktiv \(enabled ?? "keine", privacy: .public) -> \(String(describing: action), privacy: .public)")
+        switch action {
+        case .none:
+            extensionUpdate = .idle
+            await verifyExtension()
+        case .notInstalled:
+            extensionUpdate = .idle
+        case .replaceNow:
+            await replaceExtension()
+        case .waitForDisconnect:
+            if extensionUpdate != .waitingForDisconnect {
+                log.add(String(localized: "Update wird nach dem Trennen abgeschlossen; die Verbindung läuft weiter"))
+            }
+            extensionUpdate = .waitingForDisconnect
+        case .askToInterrupt:
+            extensionUpdate = .needsInterruption
+        case .waitForOtherUser:
+            extensionUpdate = .waitingForOtherUser
+        case .newerActive:
+            extensionUpdate = .newerActive
+        }
+    }
+
+    private func replaceExtension() async {
+        extensionUpdate = .replacing
+        extensionReachable = false
+        log.add(String(localized: "Update: System Extension wird ersetzt"))
+        await activateExtension()
+        switch systemExtension.state {
+        case .needsApproval:
+            extensionUpdate = .idle
+            setupResumed = true
+        case .willCompleteAfterReboot:
+            extensionUpdate = .restartMac
+        case .failed(let reason):
+            extensionUpdate = .idle // the banner offers "Aktivieren" again
+            log.add(String(localized: "System Extension nicht ersetzt: \(reason)"), isError: true)
+        default:
+            await verifyExtension()
+        }
+    }
+
+    /// The configuration and the On-Demand copy follow only once the extension of this build answers.
+    private func verifyExtension() async {
+        for attempt in 1...10 {
+            await checkExtension()
+            if extensionReachable == true { break }
+            logger.notice("Extension antwortet noch nicht, Versuch \(attempt, privacy: .public)")
+            try? await Task.sleep(for: .seconds(1))
+        }
+        guard extensionReachable == true else {
+            extensionUpdate = .restartMac
+            log.add(String(localized: "Die System Extension antwortet nach dem Update nicht; ein Neustart des Macs hilft"), isError: true)
+            return
+        }
+        extensionUpdate = .idle
+        guard !configurationUsedByOtherUser else { return }
+        await vpn.applyProtocolOptions(protocolOptions)
+        if await vpn.refreshConfiguration(savedByBuild: appSettings.configurationSavedByBuild, currentBuild: appBuild) {
+            log.add(String(localized: "VPN-Konfiguration für diesen Build neu gespeichert"))
+        }
+        if vpn.configurationState == .installed { appSettings.configurationSavedByBuild = appBuild }
+        await refreshOnDemandCopyAfterBuildChange()
+    }
+
+    /// "Update abschließen": with On-Demand the tunnel never stays down by itself, so the user
+    /// agrees to a short interruption.
+    func finishUpdateInterruptingTunnel() async {
+        guard extensionUpdate == .needsInterruption, !configurationUsedByOtherUser else { return }
+        appSettings.onDemandPausedForUpdate = true
+        guard await vpn.setOnDemandPaused(true) else {
+            appSettings.onDemandPausedForUpdate = false
+            return
+        }
+        log.add(String(localized: "On-Demand für das Update angehalten"))
+        vpn.disconnect()
+        if await vpn.waitUntilDisconnected() {
+            try? await Task.sleep(for: Self.settleTime)
+            await reconcileExtension()
+        }
+        await resumePausedOnDemand()
+        if extensionReachable != true { await reconcileExtension() }
+    }
+
+    /// Also after a crash or a restart in between: the user's protection must not stay off.
+    private func resumePausedOnDemand() async {
+        guard appSettings.onDemandPausedForUpdate else { return }
+        guard await vpn.setOnDemandPaused(false) else { return }
+        appSettings.onDemandPausedForUpdate = false
+        log.add(String(localized: "On-Demand wieder eingeschaltet"))
+    }
+
+    /// Before connecting. Ends a tunnel of the old extension, because the user asked for a new connection.
+    private func ensureCurrentExtension() async -> Bool {
+        if extensionReachable != true { await checkExtension() }
+        if extensionReachable == true { return true }
+        if case .waitingForDisconnect = extensionUpdate, tunnelIsUp {
+            vpn.disconnect()
+            guard await vpn.waitUntilDisconnected() else { return false }
+        }
+        await reconcileExtension()
+        return extensionReachable == true
+    }
+
+    /// Time for the old provider to finish before its extension is replaced.
+    private static let settleTime = Duration.seconds(2)
+
+    /// The bundle on disk belongs to another build: a second user's app installed an update.
+    private var bundleWasReplaced: Bool {
+        let info = NSDictionary(contentsOf: Bundle.main.bundleURL.appending(path: "Contents/Info.plist"))
+        guard let build = info?["CFBundleVersion"] as? String else { return false }
+        return build != appBuild
+    }
+
+    func relaunch() {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            guard error == nil else { return }
+            Task { @MainActor in NSApplication.shared.terminate(nil) }
+        }
+    }
+
     /// Activation of this build; waits until the new Mach service answers.
     func activateExtension() async {
         systemExtension.activate()
@@ -211,6 +395,8 @@ final class AppModel {
                 break
             } else if systemExtension.state == .willCompleteAfterReboot {
                 break
+            } else if systemExtension.state == .needsApproval, extensionUpdate == .replacing {
+                setupResumed = true
             }
             try? await Task.sleep(for: .milliseconds(500))
         }
@@ -220,7 +406,7 @@ final class AppModel {
     /// The copy in the System keychain is readable only by the extension it was written for
     /// (ACL with the signing requirement); a new build writes it again.
     private func refreshOnDemandCopyAfterBuildChange() async {
-        guard vpn.onDemandEnabled, let id = vpn.configuredConnectionID, extensionReachable == true,
+        guard vpn.onDemandEnabled || appSettings.onDemandPausedForUpdate, let id = vpn.configuredConnectionID, extensionReachable == true,
               library.connection(id)?.settings.policy == .never,
               UserDefaults.standard.string(forKey: "onDemandCopyBuild") != appBuild else { return }
         if await vpn.saveOnDemandCopy(connectionID: id) {
@@ -251,6 +437,15 @@ final class AppModel {
     }
 
     private func observeSystem() {
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updates.installWhenPossible() }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.bundleWasReplaced else { return }
+                self.extensionUpdate = .appReplaced
+            }
+        })
         let workspace = NSWorkspace.shared.notificationCenter
         // Also posted when the user logs out (SPEC 8.6 "beim Abmelden trennen").
         observers.append(workspace.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
@@ -290,6 +485,13 @@ final class AppModel {
             log.add(String(localized: "Getrennt"))
             if appSettings.notifications, old == .connected || old == .reasserting {
                 Notifier.post(title: String(localized: "Getrennt"), body: name ?? "FactorVPN")
+            }
+            updates.installWhenPossible()
+            if extensionUpdate == .waitingForDisconnect || extensionUpdate == .waitingForOtherUser {
+                Task {
+                    try? await Task.sleep(for: Self.settleTime)
+                    if !tunnelIsUp { await reconcileExtension() }
+                }
             }
         case .reasserting:
             log.add(String(localized: "Verbindet erneut"))
@@ -340,7 +542,6 @@ final class AppModel {
             message = Message(title: String(localized: "Ein anderer Benutzer ist verbunden"), text: Self.otherUserText)
             return
         }
-        if extensionReachable == false { await checkExtension() }
         appSettings.lastConnectionID = id
         log.add(String(localized: "Verbinden mit „\(connection.name)“"))
         await vpn.connect(savedConnectionID: id, name: connection.name)
@@ -504,6 +705,7 @@ final class AppModel {
     /// Returns nil on success, otherwise the reason.
     func testConnection(request: SessionRequest, secrets: Data) async -> String? {
         log.add(String(localized: "Verbindung wird getestet"))
+        if !simulated, await !ensureCurrentExtension() { return String(localized: "Die System Extension ist nicht bereit.") }
         await vpn.start(request, secrets: secrets)
         let result = await vpn.waitForResult(seconds: request.connectTimeout + 10)
         vpn.disconnect()
@@ -547,49 +749,92 @@ final class AppModel {
 
     func removeEverything() async {
         guard await settingsGuard.authorize(reason: String(localized: "FactorVPN vollständig entfernen")) else { return }
+        await reconciliation?.value
         isRemoving = true
         defer { isRemoving = false }
+        extensionUpdate = .idle
         logger.notice("Vollständiges Entfernen gestartet")
-        vpn.disconnect()
-        for _ in 0..<40 where vpn.status != .disconnected && vpn.status != .invalid {
-            try? await Task.sleep(for: .milliseconds(250))
-        }
         var problems: [String] = []
-        if !simulated, let client = XPCClient.forEmbeddedExtension() {
-            var ids = Set(library.connections.map(\.id))
-            if let configured = vpn.configuredConnectionID { ids.insert(configured) }
-            for id in ids {
-                do { _ = try await client.send(.deleteOnDemandCopy(connectionID: id)) } catch {
-                    problems.append(String(localized: "Systemkopie: \(String(describing: error))"))
+        let installed = simulated ? nil : await systemExtension.enabledBuild()
+        if let installed {
+            // Only the extension of this build answers. After an update the old one has to go first,
+            // or the On-Demand copies would stay in the System keychain.
+            if installed != appBuild {
+                guard !configurationUsedByOtherUser else {
+                    message = Message(title: String(localized: "FactorVPN wurde nicht entfernt"), text: Self.otherUserText)
+                    return
                 }
+                await stopForRemoval()
+                await activateExtension()
+            }
+            do {
+                guard case .ok = try await XPCClient.forEmbeddedExtension()?.send(.prepareRemoval) else { throw XPCClientError.unexpectedResponse }
+            } catch XPCClientError.remote(.notPermitted) {
+                message = Message(title: String(localized: "FactorVPN wurde nicht entfernt"),
+                                  text: String(localized: "Ein anderer Benutzer dieses Macs verwendet FactorVPN. Nur ein Administrator kann es dann für alle entfernen."))
+                return
+            } catch {
+                problems.append(String(localized: "Systemkopien: \(String(describing: error))"))
             }
         }
+        await stopForRemoval()
         await vpn.removeAllConfigurations()
         if case .failure(let error) = await library.deleteEverything() {
             problems.append(String(localized: "Schlüsselbund: \(String(describing: error))"))
         }
         if !simulated, SMAppService.mainApp.status == .enabled { try? await SMAppService.mainApp.unregister() }
-        systemExtension.deactivate()
-        for _ in 0..<240 where systemExtension.state == .requesting || systemExtension.state == .needsApproval {
-            try? await Task.sleep(for: .milliseconds(500))
+        if simulated || installed != nil {
+            systemExtension.deactivate()
+            // macOS asks for an administrator's password; there is no telling how long that takes.
+            while systemExtension.state == .requesting || systemExtension.state == .needsApproval {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
         }
         switch systemExtension.state {
         case .deactivated, .willCompleteAfterReboot: break
+        case _ where !simulated && installed == nil: break
         case .failed(let reason): problems.append(String(localized: "System Extension: \(reason)"))
         default: problems.append(String(localized: "System Extension: keine Antwort"))
         }
-        let rebootNote = systemExtension.state == .willCompleteAfterReboot
-            ? String(localized: "Die System Extension verschwindet nach dem nächsten Neustart. ") : ""
         appSettings.removeAll()
         selection = nil
         extensionReachable = simulated ? true : false
         if problems.isEmpty {
-            message = Message(title: String(localized: "FactorVPN wurde entfernt"),
-                              text: String(localized: "Verbindungen, Schlüsselbund-Einträge, Systemkopien, VPN-Konfiguration und System Extension sind entfernt. \(rebootNote)Ziehen Sie FactorVPN jetzt aus dem Ordner „Programme“ in den Papierkorb."))
+            removalFinished = true
         } else {
             message = Message(title: String(localized: "Nicht alles wurde entfernt"), text: problems.joined(separator: "\n"))
         }
         log.add(String(localized: "Vollständiges Entfernen beendet"), isError: !problems.isEmpty)
+    }
+
+    /// Leaves without the usual termination, which would write settings and window positions again.
+    func quitAfterRemoval() {
+        guard !simulated else {
+            removalFinished = false
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        if let domain = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: domain) }
+        let files = FileManager.default
+        for folder in [URL.libraryDirectory.appending(path: "Caches"), .libraryDirectory.appending(path: "HTTPStorages"),
+                       .libraryDirectory.appending(path: "Saved Application State"), .applicationSupportDirectory,
+                       files.temporaryDirectory] {
+            for item in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+                try? files.removeItem(at: item)
+            }
+        }
+        exit(0)
+    }
+
+    private func stopForRemoval() async {
+        if vpn.onDemandEnabled { _ = await vpn.setOnDemandPaused(true) }
+        vpn.disconnect()
+        _ = await vpn.waitUntilDisconnected()
+    }
+
+    func simulateExtensionUpdate(_ state: ExtensionUpdateState) {
+        guard simulated else { return }
+        extensionUpdate = state
     }
 
     /// Simulation of a first launch: extension and VPN configuration still missing.

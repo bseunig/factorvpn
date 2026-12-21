@@ -28,13 +28,31 @@ final class SystemExtensionController: NSObject, OSSystemExtensionRequestDelegat
         super.init()
         if simulated { state = .active }
     }
-    private var pendingRequests: [ObjectIdentifier: RequestKind] = [:]
+    @ObservationIgnored private var pendingRequests: [ObjectIdentifier: RequestKind] = [:]
+    @ObservationIgnored private var propertyWaiters: [CheckedContinuation<String?, Never>] = []
+    /// Called when an activation finishes, also long after the request (the user approves later).
+    @ObservationIgnored var onActivated: (() -> Void)?
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "sysext")
 
     /// Asks the system for the current state without changing anything (SPEC 8.3: resume later).
     func refresh() {
         guard !simulated else { return }
         submit(.propertiesRequest(forExtensionWithIdentifier: Identifiers.extensionBundleID, queue: .main), kind: .properties)
+    }
+
+    /// Build of the extension macOS currently runs, nil if there is none.
+    func enabledBuild() async -> String? {
+        guard !simulated else { return nil }
+        return await withCheckedContinuation { continuation in
+            propertyWaiters.append(continuation)
+            refresh()
+        }
+    }
+
+    private func answerPropertyWaiters(_ build: String?) {
+        let waiters = propertyWaiters
+        propertyWaiters = []
+        waiters.forEach { $0.resume(returning: build) }
     }
 
     func activate() {
@@ -78,6 +96,7 @@ final class SystemExtensionController: NSObject, OSSystemExtensionRequestDelegat
         pendingRequests.removeValue(forKey: ObjectIdentifier(request))
         // The bundled build counts; older versions may still be listed until a restart.
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        answerPropertyWaiters(properties.first { $0.isEnabled && !$0.isUninstalling }?.bundleVersion)
         let own = properties.filter { $0.bundleVersion == build }
         let found = own.isEmpty ? properties : own
         logger.notice("Extension-Zustand: \(properties.count, privacy: .public) Fassung(en), eigene \(own.count, privacy: .public)")
@@ -106,6 +125,7 @@ final class SystemExtensionController: NSObject, OSSystemExtensionRequestDelegat
         case .completed:
             logger.notice("Anfrage an die System Extension abgeschlossen")
             state = kind == .deactivation ? .deactivated : .active
+            if kind == .activation { onActivated?() }
         case .willCompleteAfterReboot:
             logger.notice("Anfrage wird nach Neustart wirksam")
             state = .willCompleteAfterReboot
@@ -116,7 +136,10 @@ final class SystemExtensionController: NSObject, OSSystemExtensionRequestDelegat
 
     func request(_ request: OSSystemExtensionRequest, didFailWithError error: any Error) {
         let kind = pendingRequests.removeValue(forKey: ObjectIdentifier(request))
-        guard kind != .properties else { return }
+        guard kind != .properties else {
+            answerPropertyWaiters(nil)
+            return
+        }
         logger.error("Anfrage an die System Extension fehlgeschlagen: \(error.localizedDescription, privacy: .public)")
         state = .failed(error.localizedDescription)
     }

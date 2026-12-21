@@ -103,9 +103,13 @@ struct ConnectionDetailView: View {
             }
         }
         LabeledContent("Daten") {
-            Text("↓ \(Format.bytes(status?.bytesIn ?? 0))   ↑ \(Format.bytes(status?.bytesOut ?? 0))")
-                .monospacedDigit()
-                .accessibilityLabel(String(localized: "Empfangen \(Format.bytes(status?.bytesIn ?? 0)), gesendet \(Format.bytes(status?.bytesOut ?? 0))"))
+            if let status {
+                Text("↓ \(Format.bytes(status.bytesIn))   ↑ \(Format.bytes(status.bytesOut))")
+                    .monospacedDigit()
+                    .accessibilityLabel(String(localized: "Empfangen \(Format.bytes(status.bytesIn)), gesendet \(Format.bytes(status.bytesOut))"))
+            } else {
+                Text(verbatim: "–")
+            }
         }
     }
 

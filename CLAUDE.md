@@ -18,7 +18,7 @@ Nativer OpenVPN-Client für macOS 27 mit TOTP, verteilt per Developer ID. Die vo
 
 | Ordner | Inhalt |
 | --- | --- |
-| `FactorVPN/` | App (SwiftUI, Standard-Isolation `MainActor`) |
+| `FactorVPN/` | App (SwiftUI, Standard-Isolation `MainActor`); Updates mit Sparkle (Swift-Paket, feste Version) in `UpdateController.swift` |
 | `Tunnel/` | System Extension mit Packet Tunnel Provider (Standard-Isolation `nonisolated`) |
 | `Shared/` | in App, Extension und CoreCheck: Kennungen, XPC-Protokoll, TOTP |
 | `OpenVPNBridge/` | Objective-C++-Brücke zu OpenVPN 3 Core; keine C++-Typen in Swift |
@@ -27,7 +27,7 @@ Nativer OpenVPN-Client für macOS 27 mit TOTP, verteilt per Developer ID. Die vo
 | `TestServer/` | Docker-Testserver (OrbStack), Varianten aus SPEC 11, Abnahmetest der Etappe 2 |
 | `Config/` | `Base.xcconfig`, `OpenVPNCore.xcconfig` (Core-Pfade, Defines, Härtung); `BuildNumber.xcconfig` entsteht bei jedem Build und ist nicht im Repo |
 | `Scripts/` | Build-Nummer, Kopie nach `/Applications`, XPC-Prüfprogramm |
-| `Release/` | `release.sh` |
+| `Release/` | `release.sh` (bauen, notarisieren, Appcast, `--publish`), `notes/` (Versionshinweise je Version), `vm/` (Test-VM für die Abnahme) |
 
 Das Projekt nutzt das JSON-Format `project.xcproj`. Änderungen an Zielen, Gruppen und Build-Einstellungen mit `xcrun xcodeproj` (siehe `xcrun xcodeproj help`). Schemata liegen in `FactorVPN.xcodeproj/xcshareddata/xcschemes/`.
 
@@ -96,8 +96,18 @@ Scripts/xpc-probe.sh [--foreign]
 systemextensionsctl list
 /usr/bin/log show --last 15m --info --predicate 'subsystem == "dev.seunig.FactorVPN"'
 
-# Notarisierte Developer-ID-Fassung (braucht Developer-ID-Zertifikat und Notar-Profil FactorVPN-Notary)
-Release/release.sh [--install]
+# Notarisierte Developer-ID-Fassung mit signiertem Appcast (braucht Developer-ID-Zertifikat, Notar-Profil
+# FactorVPN-Notary und den Sparkle-Schlüssel "FactorVPN" im Schlüsselbund). --test signiert mit einem
+# Wegwerf-Schlüssel und lässt sich nicht veröffentlichen.
+Release/release.sh [--version 1.0.1] [--test] [--install]
+# Veröffentlichen erst nach Rückfrage: GitHub Release, dann Appcast im Zweig gh-pages
+Release/release.sh --publish <Build>
+
+# Test-VM (Etappe 7): sauberes macOS ohne Xcode in build/vm; Befehle und Reihenfolge stehen im Skript.
+# feed-server.sh vertritt dort die echte Feed-Adresse, auch mit manipulierten Updates.
+Release/vm/vm.sh
+Release/vm/feed-server.sh publish <Build> [tamper-dmg|tamper-feed|unsigned|wrong-key|wrong-bundle]
+Release/vm/feed-server.sh serve
 ```
 
 ## Entwickeln mit der System Extension
@@ -135,3 +145,14 @@ Release/release.sh [--install]
 - UI-Tests starten mit `-ApplePersistenceIgnoreState YES`: Ein wiederhergestelltes Protokollfenster liegt sonst über dem Hauptfenster und verfälscht Kontrast-Audits.
 - Barrierefreiheits-Audit: Unbenannte SwiftUI-Layoutgruppen, Picker ohne AXPress und Kontrast von Systemtext (sekundäre Farbe, Fenstertitel, `ContentUnavailableView`) meldet XCTest auch bei reinen Standardelementen. Der Test führt sie getrennt auf; eigene Befunde lassen ihn scheitern.
 - Für den Dauerlauf und die Protokollprüfung nichts nach `/Applications` installieren: Die Skripte lesen dort den Dienstnamen der aktiven Extension.
+
+## Verteilung (Etappe 7)
+
+- Feed-Adresse und öffentlicher Update-Schlüssel stehen in `Config/Base.xcconfig` und in jeder ausgelieferten Fassung: nie ändern. `UpdateTests` prüft die Sparkle-Einstellungen der Info.plist.
+- Debug-Builds starten Sparkle nicht. Updates nur mit `release.sh --test` in der VM prüfen.
+- Nach einem Update läuft die alte Extension weiter, bis kein Tunnel mehr besteht (`AppModel.reconcileExtension`, Entscheidung in `ExtensionUpdateAction.decide`). Solange antwortet sie der neuen App nicht: Status nur über `NEVPNConnection`, die VPN-Konfiguration nicht speichern, den Besitzer des Tunnels aus der Verbindungs-ID der Konfiguration ableiten.
+- On-Demand hält den Tunnel dauerhaft; dort ersetzt nur „Update abschließen“ mit Zustimmung. `onDemandPausedForUpdate` schaltet On-Demand auch nach einem Absturz dazwischen wieder ein.
+- Der Dienstname je Build umgeht FB17032197; die Updates in der VM kamen damit ohne Neustart aus.
+- `NSApplication.hide` statt eines unterdrückten Fensters nach stillen Updates: `defaultLaunchBehavior(.suppressed)` ließ das Dock-Symbol wirkungslos.
+- Beim Entfernen erst die eigene Extension aktivieren, falls eine ältere läuft, sonst bleiben On-Demand-Kopien im System-Schlüsselbund. Leere Sandbox-Ordner kann die App nicht löschen (README).
+- Passwörter in der VM gibt der Benutzer ein, auch das der VM selbst.

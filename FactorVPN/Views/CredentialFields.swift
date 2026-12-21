@@ -51,17 +51,17 @@ struct CredentialFields: View {
 
     @ViewBuilder private var totpFields: some View {
         LabeledContent("TOTP-Secret") {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .trailing, spacing: 6) {
                 SecureField("TOTP-Secret", text: $form.totpText,
                             prompt: Text(form.hasStoredSecrets ? "Gespeichert – leer lassen, um es zu behalten" : "Base32-Text oder otpauth://-URI"))
                     .labelsHidden()
                     .focused($focused, equals: .totp)
                     .accessibilityLabel("TOTP-Secret")
                 HStack {
-                    Button("QR-Bild wählen …") { choosingImage = true }
                     if let qrError {
                         Text(qrError).foregroundStyle(.orange).font(.caption)
                     }
+                    Button("QR-Bild wählen …") { choosingImage = true }
                 }
             }
         }

@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "de",
   "strings" : {
+    "" : {
+
+    },
     "· On-Demand" : {
 
     },
@@ -191,6 +194,9 @@
     "App" : {
 
     },
+    "Auf diesem Mac läuft bereits eine neuere System Extension als die dieser App. Bitte laden Sie die aktuelle Fassung von FactorVPN." : {
+
+    },
     "Aus" : {
 
     },
@@ -230,6 +236,9 @@
     "Bearbeiten …" : {
 
     },
+    "Beenden und im Finder zeigen" : {
+
+    },
     "Bei der Anmeldung starten" : {
 
     },
@@ -257,6 +266,9 @@
     "Bild nicht lesbar" : {
 
     },
+    "Bitte den Mac neu starten" : {
+
+    },
     "Bitte in den Systemeinstellungen unter „Anmeldeobjekte & Erweiterungen“ erlauben." : {
 
     },
@@ -270,6 +282,9 @@
 
     },
     "Code kopieren" : {
+
+    },
+    "Dabei werden keine Nutzungsdaten übertragen." : {
 
     },
     "Das Archiv enthält eine Sonderdatei („%@“)." : {
@@ -444,22 +459,28 @@
         }
       }
     },
+    "Die System Extension antwortet nach dem Update nicht; ein Neustart des Macs hilft" : {
+
+    },
     "Die System Extension antwortet nicht." : {
 
     },
-    "Die System Extension verschwindet nach dem nächsten Neustart. " : {
+    "Die System Extension ist nicht bereit." : {
+
+    },
+    "Die System Extension wird ausgetauscht." : {
 
     },
     "Die TLS-Verschlüsselung „%@“ ist unsicher." : {
-
-    },
-    "Die Update-Funktion folgt mit der ersten veröffentlichten Fassung; die Einstellungen werden schon gespeichert." : {
 
     },
     "Die Verbindung „%@“ löschen" : {
 
     },
     "Die Verbindung ändern" : {
+
+    },
+    "Die Verbindung läuft mit der bisherigen Erweiterung weiter. Nach dem Trennen tauscht FactorVPN sie aus. Bis dahin fehlen hier Dauer, Adressen und Datenmenge." : {
 
     },
     "Die Verbindung testen" : {
@@ -489,10 +510,22 @@
     "Ein anderer Benutzer dieses Macs verwendet die VPN-Konfiguration; sie bleibt unverändert." : {
 
     },
+    "Ein anderer Benutzer dieses Macs verwendet FactorVPN noch mit der bisherigen Erweiterung. Sie wird ausgetauscht, sobald seine Verbindung beendet ist." : {
+
+    },
+    "Ein anderer Benutzer dieses Macs verwendet FactorVPN. Nur ein Administrator kann es dann für alle entfernen." : {
+
+    },
     "Ein anderer Benutzer ist verbunden" : {
 
     },
     "Ein OpenVPN-Profil (.ovpn, .conf) oder der Export Ihrer Firewall (.zip, .tgz)." : {
+
+    },
+    "Eine neue Fassung wurde installiert, während diese noch lief. Nach einem Neustart von FactorVPN geht es weiter; eine bestehende Verbindung bleibt." : {
+
+    },
+    "Eine neuere Fassung ist aktiv" : {
 
     },
     "Eine Verbindung hinzufügen" : {
@@ -541,6 +574,9 @@
     "Erneut anfragen" : {
 
     },
+    "Erneut versuchen" : {
+
+    },
     "Erst nach dem vorigen Schritt" : {
 
     },
@@ -559,10 +595,19 @@
     "FactorVPN" : {
 
     },
+    "FactorVPN %@ kann geladen werden." : {
+
+    },
     "FactorVPN beenden" : {
 
     },
     "FactorVPN einrichten" : {
+
+    },
+    "FactorVPN hält On-Demand an, trennt, tauscht die System Extension aus und schaltet On-Demand wieder ein. In dieser Zeit läuft der Datenverkehr nicht durch das VPN." : {
+
+    },
+    "FactorVPN neu starten" : {
 
     },
     "FactorVPN verwendet OpenVPN 3 Core mit eigenen Änderungen. Die geänderten Dateien und der Patch otp-hook.patch stehen gemäß der Mozilla Public License 2.0 öffentlich bereit." : {
@@ -580,7 +625,13 @@
     "FactorVPN wird entfernt …" : {
 
     },
+    "FactorVPN wurde aktualisiert" : {
+
+    },
     "FactorVPN wurde entfernt" : {
+
+    },
+    "FactorVPN wurde nicht entfernt" : {
 
     },
     "FactorVPN: %@" : {
@@ -608,6 +659,9 @@
 
     },
     "Für den privaten Schlüssel im Profil" : {
+
+    },
+    "Für ein Update trennt FactorVPN nie eine laufende Verbindung. Installiert wird nach dem Trennen oder beim Beenden." : {
 
     },
     "Gebäude" : {
@@ -665,6 +719,9 @@
 
     },
     "Importieren Sie ein OpenVPN-Profil (.ovpn, .conf) oder den Export Ihrer Firewall (.zip, .tgz)." : {
+
+    },
+    "Installieren und neu starten" : {
 
     },
     "Jetzt sperren" : {
@@ -745,6 +802,9 @@
     "macOS fragt, ob FactorVPN VPN-Konfigurationen hinzufügen darf. Bitte mit „Erlauben“ bestätigen." : {
 
     },
+    "macOS hat die neue Erweiterung übernommen, sie antwortet aber noch nicht. Das ist ein bekanntes Problem von macOS; nach einem Neustart funktioniert FactorVPN wieder." : {
+
+    },
     "macOS lädt die Netzwerk-Erweiterung nur aus dem Ordner „Programme“. Ziehen Sie FactorVPN dorthin und starten Sie es von dort neu." : {
 
     },
@@ -778,6 +838,9 @@
     "Nach dem Ruhezustand" : {
 
     },
+    "Nach Updates suchen …" : {
+
+    },
     "Name" : {
 
     },
@@ -806,6 +869,9 @@
 
     },
     "Noch keine Verbindungen" : {
+
+    },
+    "Noch nie" : {
 
     },
     "Nur Fehler" : {
@@ -847,6 +913,12 @@
     "On-Demand für „%@“ eingeschaltet" : {
 
     },
+    "On-Demand für das Update angehalten" : {
+
+    },
+    "On-Demand hält die Verbindung mit der bisherigen Erweiterung aufrecht. Zum Austauschen muss sie kurz unterbrochen werden." : {
+
+    },
     "On-Demand ist nur mit der Stufe „Keine Abfrage“ möglich, denn macOS startet die Verbindung dann ohne Touch ID. Stufe ändern und sichern, danach einschalten." : {
 
     },
@@ -854,6 +926,9 @@
 
     },
     "On-Demand nicht möglich" : {
+
+    },
+    "On-Demand wieder eingeschaltet" : {
 
     },
     "On-Demand-Kopie für diesen Build neu geschrieben" : {
@@ -1025,6 +1100,9 @@
     "System Extension aktivieren" : {
 
     },
+    "System Extension nicht ersetzt: %@" : {
+
+    },
     "System Extension: %@" : {
 
     },
@@ -1034,7 +1112,7 @@
     "Systemeinstellungen öffnen" : {
 
     },
-    "Systemkopie: %@" : {
+    "Systemkopien: %@" : {
 
     },
     "TCP" : {
@@ -1076,7 +1154,7 @@
     "Trennt die Verbindung" : {
 
     },
-    "Trennt die Verbindung und löscht alle Verbindungen, Schlüsselbund-Einträge, die Systemkopien für On-Demand, die VPN-Konfiguration und die System Extension. Das lässt sich nicht rückgängig machen." : {
+    "Trennt die Verbindung und löscht alle Verbindungen, Schlüsselbund-Einträge, die Systemkopien für On-Demand, die VPN-Konfiguration und die System Extension. Das gilt für alle Benutzer dieses Macs; andere Benutzer sollten ihre Verbindungen vorher in FactorVPN löschen, weil nur sie selbst an ihren Schlüsselbund kommen. Das Entfernen lässt sich nicht rückgängig machen." : {
 
     },
     "Tunnel" : {
@@ -1092,6 +1170,39 @@
 
     },
     "Unsichere Verschlüsselung: %@. Bitte auf dem Server AES-GCM oder ChaCha20-Poly1305 einrichten." : {
+
+    },
+    "Unterbrechen und Update abschließen" : {
+
+    },
+    "Update %@ geladen; Installation nach dem Trennen oder beim Beenden" : {
+
+    },
+    "Update %@ ist geladen" : {
+
+    },
+    "Update abgebrochen: %@" : {
+
+    },
+    "Update abschließen …" : {
+
+    },
+    "Update noch nicht abgeschlossen" : {
+
+    },
+    "Update verfügbar" : {
+
+    },
+    "Update wird abgeschlossen …" : {
+
+    },
+    "Update wird nach dem Trennen abgeschlossen; die Verbindung läuft weiter" : {
+
+    },
+    "Update-Funktion nicht verfügbar: %@" : {
+
+    },
+    "Update: System Extension wird ersetzt" : {
 
     },
     "Updates" : {
@@ -1158,6 +1269,9 @@
     "Verbindung fehlgeschlagen" : {
 
     },
+    "Verbindung kurz unterbrechen?" : {
+
+    },
     "Verbindung testen" : {
 
     },
@@ -1170,7 +1284,7 @@
     "Verbindungen durchsuchen" : {
 
     },
-    "Verbindungen, Schlüsselbund-Einträge, Systemkopien, VPN-Konfiguration und System Extension sind entfernt. %@Ziehen Sie FactorVPN jetzt aus dem Ordner „Programme“ in den Papierkorb." : {
+    "Verbindungen, Schlüsselbund-Einträge, Systemkopien, VPN-Konfiguration und System Extension sind entfernt. Ziehen Sie FactorVPN jetzt aus dem Ordner „Programme“ in den Papierkorb. macOS löscht die letzten Dateien der System Extension beim nächsten Neustart." : {
 
     },
     "Verbunden" : {
@@ -1279,6 +1393,9 @@
 
     },
     "Zugangsdaten aus der Datei „%@“ werden nicht übernommen. Sie geben sie gleich in FactorVPN ein." : {
+
+    },
+    "Zuletzt gesucht" : {
 
     },
     "Zurück" : {

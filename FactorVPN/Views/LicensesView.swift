@@ -17,6 +17,8 @@ struct License: Identifiable, Hashable {
                 name: "Apache License 2.0", resource: "OpenSSL-Apache-2.0"),
         License(component: "asio 1.24.0", copyright: "Copyright © 2003–2022 Christopher M. Kohlhoff",
                 name: "Boost Software License 1.0", resource: "asio-BSL-1.0"),
+        License(component: "Sparkle 2.11.0", copyright: "Copyright © 2006–2017 Andy Matuschak, Elgato Systems GmbH, Kornel Lesiński, Mayur Pawashe, C.W. Betts, Petroules Corporation, Big Nerd Ranch",
+                name: "MIT-Lizenz", resource: "Sparkle-MIT"),
     ]
 
     var text: String {

@@ -2,3 +2,8 @@
 // Scripts/bump-build.sh (Xcode scheme pre-action); release.sh passes it explicitly.
 CURRENT_PROJECT_VERSION = 1
 #include? "BuildNumber.xcconfig"
+
+// Updates (SPEC 12.2). The feed address is built into every shipped version and must never change.
+// The private half of the key is only in the keychain of whoever publishes releases.
+SPARKLE_FEED_HOST = factorvpn.seunig.dev
+SPARKLE_PUBLIC_KEY = y5NmG62O2HpvRcvBMqVXiOdV7wXegURNBsoZDDIM59I=

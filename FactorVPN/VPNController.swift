@@ -48,6 +48,9 @@ final class VPNController {
     @ObservationIgnored var protocolOptions = ProtocolOptions()
     @ObservationIgnored var onEvent: ((String, Bool) -> Void)?
     @ObservationIgnored var onStatusChange: ((_ new: NEVPNStatus, _ old: NEVPNStatus) -> Void)?
+    /// Before every connection attempt: after an app update the extension is replaced first (SPEC 12.2).
+    /// Also covers the repeated login of stage "Immer", which starts here and not in the app model.
+    @ObservationIgnored var ensureExtension: (() async -> Bool)?
     @ObservationIgnored let simulated: Bool
     @ObservationIgnored private var simulation: Task<Void, Never>?
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "vpn")
@@ -159,6 +162,11 @@ final class VPNController {
         lastError = nil
         lastSavedConnection = (id, name)
         isAuthenticating = true
+        if let ensureExtension, await !ensureExtension() {
+            isAuthenticating = false
+            lastError = String(localized: "Die System Extension ist nicht bereit.")
+            return
+        }
         let reason = String(localized: "Mit „\(name)“ verbinden")
         let loaded = await Task.detached { CredentialStore.load(id, reason: reason) }.value
         isAuthenticating = false
@@ -401,6 +409,23 @@ final class VPNController {
         } catch {
             report(error, context: "On-Demand-Kopie löschen")
         }
+    }
+
+    /// Switches On-Demand off without touching the copy, or back on with the rules kept in the
+    /// configuration; for replacing the extension after an update (SPEC 12.2).
+    func setOnDemandPaused(_ paused: Bool) async -> Bool {
+        guard !simulated else { return true }
+        guard let manager else { return false }
+        manager.isOnDemandEnabled = !paused
+        return await save(manager, context: paused ? "On-Demand anhalten" : "On-Demand fortsetzen")
+    }
+
+    func waitUntilDisconnected(seconds: Int = 15) async -> Bool {
+        for _ in 0..<(seconds * 4) {
+            if status == .disconnected || status == .invalid { return true }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return false
     }
 
     func onDemandCopyExists(connectionID id: String) async -> Bool {

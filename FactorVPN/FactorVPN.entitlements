@@ -12,6 +12,12 @@
 	<array>
 		<string>$(TeamIdentifierPrefix)dev.seunig.FactorVPN</string>
 	</array>
+	<!-- Sparkle's installer tools talk to the sandboxed app through these two services. -->
+	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spks</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spki</string>
+	</array>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)dev.seunig.FactorVPN</string>

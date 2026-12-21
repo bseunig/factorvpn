@@ -14,8 +14,6 @@ final class AppSettings {
     var showDockIcon: Bool { didSet { store("showDockIcon", showDockIcon); if !showDockIcon { showMenuBarIcon = true } } }
     var notifications: Bool { didSet { store("notifications", notifications) } }
     var connectAtLaunch: Bool { didSet { store("connectAtLaunch", connectAtLaunch) } }
-    var checkForUpdates: Bool { didSet { store("checkForUpdates", checkForUpdates) } }
-    var installUpdates: Bool { didSet { store("installUpdates", installUpdates) } }
     var reconnectAutomatically: Bool { didSet { store("reconnectAutomatically", reconnectAutomatically) } }
     var disconnectOnSleep: Bool { didSet { store("disconnectOnSleep", disconnectOnSleep) } }
     var afterSleep: SleepBehavior { didSet { store("afterSleep", afterSleep.rawValue) } }
@@ -32,6 +30,9 @@ final class AppSettings {
     /// Build that last saved the VPN configuration; a different build (or signature) saves it again.
     var configurationSavedByBuild: String? { didSet { store("configurationSavedByBuild", configurationSavedByBuild) } }
 
+    /// Set while On-Demand is off only for replacing the extension; the next launch switches it back on.
+    var onDemandPausedForUpdate: Bool { didSet { store("onDemandPausedForUpdate", onDemandPausedForUpdate) } }
+
     static let timeoutChoices = [15, 30, 60, 120]
 
     init(defaults: UserDefaults = .standard) {
@@ -41,8 +42,6 @@ final class AppSettings {
         showDockIcon = bool("showDockIcon", true)
         notifications = bool("notifications", true)
         connectAtLaunch = bool("connectAtLaunch", false)
-        checkForUpdates = bool("checkForUpdates", true)
-        installUpdates = bool("installUpdates", true)
         reconnectAutomatically = bool("reconnectAutomatically", true)
         disconnectOnSleep = bool("disconnectOnSleep", false)
         afterSleep = defaults.string(forKey: "afterSleep").flatMap(SleepBehavior.init(rawValue:)) ?? .reconnect
@@ -55,6 +54,7 @@ final class AppSettings {
         connectionOrder = defaults.stringArray(forKey: "connectionOrder") ?? []
         lastConnectionID = defaults.string(forKey: "lastConnectionID")
         setupCompleted = bool("setupCompleted", false)
+        onDemandPausedForUpdate = bool("onDemandPausedForUpdate", false)
         configurationSavedByBuild = defaults.string(forKey: "configurationSavedByBuild")
         if !showMenuBarIcon && !showDockIcon { showDockIcon = true }
     }

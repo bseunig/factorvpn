@@ -136,11 +136,33 @@ final class XPCConnectionHandler: NSObject, TunnelXPCProtocol, Sendable {
                 return .failure(.internalError)
             }
 
+        case .prepareRemoval:
+            do {
+                let foreign = try OnDemandStore.allCopies().contains { $0.ownerUserID != peerUserID }
+                if foreign || TunnelRegistry.shared.isBlocked(for: peerUserID), !Self.isAdministrator(peerUserID) {
+                    return .failure(.notPermitted)
+                }
+                try OnDemandStore.deleteAll()
+                return .ok
+            } catch {
+                logger.error("On-Demand-Kopien nicht gelöscht: \(String(describing: error), privacy: .public)")
+                return .failure(.internalError)
+            }
+
         case .log(let after):
             return .log(TunnelRegistry.shared.logEntries(for: peerUserID, after: after))
         case .diagnostics:
             return .diagnostics(TunnelRegistry.shared.diagnostics())
         }
+    }
+
+    private static func isAdministrator(_ userID: uid_t) -> Bool {
+        guard let user = getpwuid(userID) else { return false }
+        let adminGroup: Int32 = 80
+        var count: Int32 = 128
+        var groups = [Int32](repeating: 0, count: Int(count))
+        guard getgrouplist(user.pointee.pw_name, Int32(bitPattern: user.pointee.pw_gid), &groups, &count) >= 0 else { return false }
+        return groups.prefix(Int(count)).contains(adminGroup)
     }
 
     struct Problem: Error {

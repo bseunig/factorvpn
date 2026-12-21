@@ -72,6 +72,31 @@ nonisolated enum OnDemandStore {
         return record
     }
 
+    /// Copies of every user, without secrets. An unreadable record still counts as someone's copy.
+    static func allCopies() throws(StoreError) -> [(connectionID: String, ownerUserID: uid_t?)] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecUseDataProtectionKeychain as String: false,
+            kSecMatchSearchList as String: [try systemKeychain()],
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecReturnAttributes as String: true,
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let items = result as? [[String: Any]] else { throw .keychain(status) }
+        return items.compactMap { item in
+            guard let id = item[kSecAttrAccount as String] as? String else { return nil }
+            let record = (item[kSecAttrGeneric as String] as? Data).flatMap { try? JSONDecoder().decode(Record.self, from: $0) }
+            return (id, record?.ownerUserID)
+        }
+    }
+
+    static func deleteAll() throws(StoreError) {
+        for copy in try allCopies() { try delete(copy.connectionID) }
+    }
+
     static func load(_ connectionID: String) throws(StoreError) -> (Record, SessionSecrets)? {
         guard let record = try record(connectionID) else { return nil }
         var query = baseQuery(connectionID)

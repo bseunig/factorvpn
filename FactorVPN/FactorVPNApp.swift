@@ -3,7 +3,6 @@ import SwiftUI
 @main
 struct FactorVPNApp: App {
     @State private var model: AppModel
-
     init() {
         #if DEBUG
         // UI tests and screenshots: no extension, no keychain, no VPN configuration.
@@ -16,10 +15,23 @@ struct FactorVPNApp: App {
             let model = AppModel.simulation(connections: connections, setupCompleted: !fresh, freshSetup: fresh)
             if defaults.bool(forKey: "FactorVPNSimulationOtherUser") { model.vpn.simulateOtherUserTunnel() }
             _model = State(initialValue: model)
+            Task { await model.start() }
             return
         }
         #endif
-        _model = State(initialValue: AppModel())
+        let model = AppModel(relaunchedInBackground: UpdateController.consumeBackgroundRelaunch())
+        _model = State(initialValue: model)
+        #if DEBUG
+        // Host of the unit tests: never touch the system's VPN configuration or a running tunnel.
+        if AppModel.isUnitTestHost { return }
+        #endif
+        // Not in the window's task: replacing the extension after an update must not depend on a window.
+        Task {
+            await model.start()
+            #if DEBUG
+            await model.runLaunchEnvironmentActions()
+            #endif
+        }
     }
 
     var body: some Scene {
@@ -71,7 +83,12 @@ struct RootView: View {
             Button("Entfernen", role: .destructive) { Task { await model.removeEverything() } }
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("Trennt die Verbindung und löscht alle Verbindungen, Schlüsselbund-Einträge, die Systemkopien für On-Demand, die VPN-Konfiguration und die System Extension. Das lässt sich nicht rückgängig machen.")
+            Text("Trennt die Verbindung und löscht alle Verbindungen, Schlüsselbund-Einträge, die Systemkopien für On-Demand, die VPN-Konfiguration und die System Extension. Das gilt für alle Benutzer dieses Macs; andere Benutzer sollten ihre Verbindungen vorher in FactorVPN löschen, weil nur sie selbst an ihren Schlüsselbund kommen. Das Entfernen lässt sich nicht rückgängig machen.")
+        }
+        .alert("FactorVPN wurde entfernt", isPresented: $model.removalFinished) {
+            Button("Beenden und im Finder zeigen") { model.quitAfterRemoval() }
+        } message: {
+            Text("Verbindungen, Schlüsselbund-Einträge, Systemkopien, VPN-Konfiguration und System Extension sind entfernt. Ziehen Sie FactorVPN jetzt aus dem Ordner „Programme“ in den Papierkorb. macOS löscht die letzten Dateien der System Extension beim nächsten Neustart.")
         }
         .alert(item: $model.message) { message in
             Alert(title: Text(message.title), message: Text(message.text))
@@ -83,16 +100,7 @@ struct RootView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
         }
-        .task {
-            #if DEBUG
-            // Host of the unit tests: never touch the system's VPN configuration or a running tunnel.
-            if AppModel.isUnitTestHost { return }
-            #endif
-            await model.start()
-            #if DEBUG
-            await model.runLaunchEnvironmentActions()
-            #endif
-        }
+        .onChange(of: model.showsSetup) { model.startUpdatesAfterSetup() }
         .task {
             #if DEBUG
             if AppModel.isUnitTestHost { return }
@@ -114,6 +122,11 @@ struct AppCommands: Commands {
     private var selected: SavedConnection? { model.selectedConnection }
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Nach Updates suchen …") { model.updates.checkNow() }
+                .keyboardShortcut("u", modifiers: [.command])
+                .disabled(!model.updates.canCheck && model.updates.pendingVersion == nil)
+        }
         CommandGroup(replacing: .newItem) {
             Button("Profil importieren …") {
                 openWindow(id: "main")

@@ -101,20 +101,38 @@ private struct GeneralSettings: View {
 }
 
 private struct UpdateSettings: View {
-    @Bindable var model: AppModel
+    let model: AppModel
 
     var body: some View {
         Pane(model: model) {
             Section {
-                Toggle("Automatisch nach Updates suchen", isOn: Bindable(model.appSettings).checkForUpdates)
-                Toggle("Updates automatisch laden und installieren", isOn: Bindable(model.appSettings).installUpdates)
-                    .disabled(!model.appSettings.checkForUpdates)
+                Toggle("Automatisch nach Updates suchen", isOn: Bindable(model.updates).automaticallyChecks)
+                Toggle("Updates automatisch laden und installieren", isOn: Bindable(model.updates).automaticallyInstalls)
+                    .disabled(!model.updates.automaticallyChecks)
+                Text("Für ein Update trennt FactorVPN nie eine laufende Verbindung. Installiert wird nach dem Trennen oder beim Beenden.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        } unprotected: {
+            Section {
                 LabeledContent("Version") {
                     Text("\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(model.appBuild))")
                 }
-                Button("Jetzt suchen") {}
-                    .disabled(true)
-                Text("Die Update-Funktion folgt mit der ersten veröffentlichten Fassung; die Einstellungen werden schon gespeichert.")
+                if let version = model.updates.pendingVersion {
+                    LabeledContent("Update \(version) ist geladen") {
+                        Button("Installieren und neu starten") { model.updates.installNow() }
+                    }
+                } else {
+                    LabeledContent("Zuletzt gesucht") {
+                        if let date = model.updates.lastCheck {
+                            Text(date, format: .dateTime.day().month().year().hour().minute())
+                        } else {
+                            Text("Noch nie")
+                        }
+                    }
+                    Button("Jetzt suchen") { model.updates.checkNow() }
+                        .disabled(!model.updates.canCheck)
+                }
+                Text("Dabei werden keine Nutzungsdaten übertragen.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

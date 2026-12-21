@@ -23,7 +23,16 @@ struct MainView: View {
             sidebar
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
         } detail: {
-            detail
+            // Above the details only: over the whole window the banner would cover the list.
+            VStack(spacing: 0) {
+                if model.extensionUpdate != .idle {
+                    ExtensionUpdateBanner(model: model)
+                } else if model.extensionReachable == false, !model.removalFinished {
+                    ExtensionBanner(model: model)
+                }
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         // Arrow keys should move through the connections right after launch.
         .initialFocus { listFocused = true }
@@ -48,11 +57,6 @@ struct MainView: View {
                     Label("Protokoll", systemImage: "list.bullet.rectangle")
                 }
                 .help("Protokoll anzeigen (⌘L)")
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if model.extensionReachable == false {
-                ExtensionBanner(model: model)
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
@@ -243,6 +247,93 @@ struct ExtensionBanner: View {
     }
 }
 
+/// SPEC 12.2: the app is updated, its extension not yet.
+struct ExtensionUpdateBanner: View {
+    let model: AppModel
+    @State private var asksToInterrupt = false
+    @State private var working = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: needsAttention ? "exclamationmark.triangle.fill" : "arrow.triangle.2.circlepath")
+                .foregroundStyle(needsAttention ? AnyShapeStyle(.orange) : AnyShapeStyle(.tint))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            switch model.extensionUpdate {
+            case .needsInterruption:
+                Button("Update abschließen …") { asksToInterrupt = true }
+                    .disabled(working)
+            case .restartMac:
+                Button("Erneut versuchen") { run { await model.reconcileExtension() } }
+                    .disabled(working)
+            case .appReplaced:
+                Button("FactorVPN neu starten") { model.relaunch() }
+            case .replacing:
+                ProgressView().controlSize(.small)
+            default:
+                EmptyView()
+            }
+        }
+        .padding(12)
+        .background(.bar)
+        .confirmationDialog("Verbindung kurz unterbrechen?", isPresented: $asksToInterrupt) {
+            Button("Unterbrechen und Update abschließen") { run { await model.finishUpdateInterruptingTunnel() } }
+            Button("Später", role: .cancel) {}
+        } message: {
+            Text("FactorVPN hält On-Demand an, trennt, tauscht die System Extension aus und schaltet On-Demand wieder ein. In dieser Zeit läuft der Datenverkehr nicht durch das VPN.")
+        }
+    }
+
+    private func run(_ action: @escaping () async -> Void) {
+        working = true
+        Task {
+            await action()
+            working = false
+        }
+    }
+
+    private var needsAttention: Bool {
+        switch model.extensionUpdate {
+        case .restartMac, .appReplaced, .newerActive, .needsInterruption: true
+        default: false
+        }
+    }
+
+    private var title: LocalizedStringKey {
+        switch model.extensionUpdate {
+        case .replacing: "Update wird abgeschlossen …"
+        case .restartMac: "Bitte den Mac neu starten"
+        case .appReplaced: "FactorVPN wurde aktualisiert"
+        case .newerActive: "Eine neuere Fassung ist aktiv"
+        default: "Update noch nicht abgeschlossen"
+        }
+    }
+
+    private var detail: LocalizedStringKey {
+        switch model.extensionUpdate {
+        case .idle: ""
+        case .waitingForDisconnect:
+            "Die Verbindung läuft mit der bisherigen Erweiterung weiter. Nach dem Trennen tauscht FactorVPN sie aus. Bis dahin fehlen hier Dauer, Adressen und Datenmenge."
+        case .needsInterruption:
+            "On-Demand hält die Verbindung mit der bisherigen Erweiterung aufrecht. Zum Austauschen muss sie kurz unterbrochen werden."
+        case .waitingForOtherUser:
+            "Ein anderer Benutzer dieses Macs verwendet FactorVPN noch mit der bisherigen Erweiterung. Sie wird ausgetauscht, sobald seine Verbindung beendet ist."
+        case .replacing:
+            "Die System Extension wird ausgetauscht."
+        case .restartMac:
+            "macOS hat die neue Erweiterung übernommen, sie antwortet aber noch nicht. Das ist ein bekanntes Problem von macOS; nach einem Neustart funktioniert FactorVPN wieder."
+        case .newerActive:
+            "Auf diesem Mac läuft bereits eine neuere System Extension als die dieser App. Bitte laden Sie die aktuelle Fassung von FactorVPN."
+        case .appReplaced:
+            "Eine neue Fassung wurde installiert, während diese noch lief. Nach einem Neustart von FactorVPN geht es weiter; eine bestehende Verbindung bleibt."
+        }
+    }
+}
+
 #Preview("Liste – hell") {
     MainView(model: .simulation(connections: 3, connectedIndex: 0))
         .frame(width: 900, height: 560)
@@ -251,6 +342,22 @@ struct ExtensionBanner: View {
 
 #Preview("Liste – dunkel") {
     MainView(model: .simulation(connections: 9, connectedIndex: 0))
+        .frame(width: 900, height: 560)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Update offen – hell") {
+    let model = AppModel.simulation(connections: 3, connectedIndex: 0)
+    model.simulateExtensionUpdate(.waitingForDisconnect)
+    return MainView(model: model)
+        .frame(width: 900, height: 560)
+        .preferredColorScheme(.light)
+}
+
+#Preview("Update offen – dunkel") {
+    let model = AppModel.simulation(connections: 3, connectedIndex: 0)
+    model.simulateExtensionUpdate(.needsInterruption)
+    return MainView(model: model)
         .frame(width: 900, height: 560)
         .preferredColorScheme(.dark)
 }

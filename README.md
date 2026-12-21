@@ -21,7 +21,7 @@ Nicht möglich: TAP (Layer 2) und `fragment`; beides unterstützt OpenVPN 3 Core
 ## Voraussetzungen und Einrichtung
 
 - macOS 27 auf einem Mac mit Apple-Chip
-- Die App muss im Ordner „Programme“ liegen.
+- DMG von den [Releases](https://github.com/bseunig/factorvpn/releases) laden, öffnen und FactorVPN auf „Applications“ ziehen. Die App muss im Ordner „Programme“ liegen.
 - Beim ersten Start führt FactorVPN durch zwei Freigaben, die nur Sie erteilen können:
   1. die Systemerweiterung unter Systemeinstellungen > Allgemein > Anmeldeobjekte & Erweiterungen > Netzwerkerweiterungen
   2. die VPN-Konfiguration („FactorVPN möchte VPN-Konfigurationen hinzufügen“ > Erlauben)
@@ -32,6 +32,29 @@ Nicht möglich: TAP (Layer 2) und `fragment`; beides unterstützt OpenVPN 3 Core
 - App und Erweiterung sprechen über einen XPC-Kanal, der nur Programme mit der Signatur von FactorVPN annimmt.
 - Die VPN-Konfiguration gilt für den ganzen Mac. Andere Benutzer desselben Macs sehen nur, dass ein VPN aktiv ist, nicht welches und wohin. Verbinden können sie sich erst, wenn die laufende Verbindung beendet ist.
 - Passwörter, Codes, Secrets, Tokens und Schlüssel erscheinen in keinem Protokoll, auch nicht in der Stufe „Ausführlich“. Benutzername, Server und Adressen protokolliert FactorVPN als private Daten.
+
+## Updates
+
+FactorVPN sucht täglich nach Updates und installiert sie selbst; beides lässt sich unter Einstellungen > Updates abschalten. Feed und DMG müssen gültig signiert sein. Übertragen werden dabei keine Nutzungsdaten.
+
+Eine laufende Verbindung trennt FactorVPN für ein Update nie. Installiert wird nach dem Trennen oder beim Beenden. Läuft der Tunnel dabei weiter, tauscht FactorVPN die Netzwerkerweiterung erst nach dem Trennen aus. Nur bei eingeschaltetem On-Demand ist dafür eine kurze Unterbrechung nötig; danach fragt die App.
+
+## Vollständig entfernen
+
+„Hilfe > FactorVPN vollständig entfernen …“ löscht Verbindungen, Schlüsselbund-Einträge, die Kopien für On-Demand, die VPN-Konfiguration und die Netzwerkerweiterung; macOS fragt dabei nach dem Passwort eines Administrators. Danach FactorVPN aus „Programme“ in den Papierkorb ziehen. Die letzten Dateien der Netzwerkerweiterung löscht macOS beim nächsten Neustart.
+
+Das Entfernen gilt für den ganzen Mac. Gespeicherte Verbindungen **anderer** Benutzer liegen in deren Schlüsselbund, den nur sie selbst öffnen können; sie sollten ihre Verbindungen vorher in FactorVPN löschen.
+
+Zurück bleiben leere Ordner, die macOS für jede App in der Sandbox anlegt und die eine App selbst nicht löschen darf. Sie enthalten keine Zugangsdaten. Wer auch sie entfernen will, gibt nach dem Neustart im Terminal ein:
+
+```sh
+rm -rf ~/Library/Containers/dev.seunig.FactorVPN ~/Library/Caches/dev.seunig.FactorVPN \
+  ~/Library/"Group Containers"/V9PYQ4Z4R8.dev.seunig.FactorVPN \
+  ~/Library/"Application Scripts"/{dev.seunig.FactorVPN,V9PYQ4Z4R8.dev.seunig.FactorVPN}
+sudo rm -rf /var/root/Library/Containers/dev.seunig.FactorVPN.Tunnel \
+  /var/root/Library/"Group Containers"/V9PYQ4Z4R8.dev.seunig.FactorVPN \
+  /var/root/Library/"Application Scripts"/{dev.seunig.FactorVPN.Tunnel,V9PYQ4Z4R8.dev.seunig.FactorVPN}
+```
 
 ## Aus den Quellen bauen
 
@@ -48,7 +71,9 @@ xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
 
 Weitere Befehle (Tests, Testserver, Abnahmeskripte) stehen in [CLAUDE.md](CLAUDE.md), die Spezifikation in [SPEC.md](SPEC.md). Der Testserver in `TestServer/` läuft in Docker und verwendet nur Wegwerf-Zertifikate und das öffentliche Test-Secret `JBSWY3DPEHPK3PXP`.
 
-## Lizenzen
+## Lizenz
+
+FactorVPN steht unter der [Mozilla Public License 2.0](LICENSE). Sicherheitslücken bitte wie in [SECURITY.md](SECURITY.md) beschrieben melden.
 
 FactorVPN enthält:
 
@@ -57,6 +82,7 @@ FactorVPN enthält:
 | OpenVPN 3 Core 3.11.8 | Mozilla Public License 2.0 (Lizenzwahl aus MPL 2.0 / AGPL 3.0) |
 | OpenSSL 3.5 | Apache License 2.0 |
 | asio 1.24 | Boost Software License 1.0 |
+| Sparkle 2.11 | MIT |
 
 Die Lizenztexte zeigt die App unter Einstellungen > Erweitert > Lizenzen. Die Änderungen an OpenVPN 3 Core stehen als Patches in [`Vendor/patches/`](Vendor/patches), darunter `otp-hook.patch`. `Vendor/build.sh` wendet sie auf den festen Tag des Submodules `Vendor/openvpn3` an.
 

@@ -11,7 +11,7 @@ nonisolated protocol TunnelXPCProtocol {
 
 nonisolated enum XPCWire {
     /// Raised whenever request or response shapes change. App and extension must match.
-    static let protocolVersion = 4
+    static let protocolVersion = 5
     static let maxMessageSize = 64 * 1024
     /// Profiles embed certificates and keys; 256 KiB leaves room without inviting abuse.
     static let maxSecretsSize = SecretPayload.maxSize
@@ -31,6 +31,9 @@ nonisolated enum XPCRequest: Codable, Sendable, Equatable {
     case saveOnDemandCopy(SessionRequest)
     case deleteOnDemandCopy(connectionID: String)
     case onDemandCopyExists(connectionID: String)
+    /// Before the extension is removed (SPEC 5.4): deletes every On-Demand copy. While other users
+    /// have a session or a copy, only an administrator may do that.
+    case prepareRemoval
     /// Counts only, for the acceptance tests: what the extension still holds.
     case diagnostics
     /// Session log entries of the caller's own sessions with a sequence number above `after`.
