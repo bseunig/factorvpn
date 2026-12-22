@@ -13,6 +13,8 @@ enum XPCClientError: Error, Equatable {
 /// One connection per request keeps state handling trivial for now.
 nonisolated struct XPCClient: Sendable {
     let serviceName: String
+    /// Build of the extension behind that name; any other one is refused.
+    let extensionBuild: String
     var timeout: Duration = .seconds(5)
 
     /// The service name of the extension this app ships with. The app must always talk
@@ -20,8 +22,9 @@ nonisolated struct XPCClient: Sendable {
     static func forEmbeddedExtension(appBundle: Bundle = .main) -> XPCClient? {
         let url = appBundle.bundleURL
             .appending(path: "Contents/Library/SystemExtensions/\(Identifiers.extensionBundleID).systemextension")
-        guard let name = Identifiers.machServiceName(extensionInfo: Bundle(url: url)?.infoDictionary) else { return nil }
-        return XPCClient(serviceName: name)
+        let info = Bundle(url: url)?.infoDictionary
+        guard let name = Identifiers.machServiceName(extensionInfo: info), let build = info?["CFBundleVersion"] as? String else { return nil }
+        return XPCClient(serviceName: name, extensionBuild: build)
     }
 
     /// `secrets` is a SecretPayload; it never goes into the JSON of the request.
@@ -41,7 +44,7 @@ nonisolated struct XPCClient: Sendable {
             let connection = NSXPCConnection(machServiceName: serviceName, options: .privileged)
             let once = ResumeOnce(continuation, connection: connection)
             connection.remoteObjectInterface = NSXPCInterface(with: TunnelXPCProtocol.self)
-            connection.setCodeSigningRequirement(Identifiers.extensionCodeRequirement)
+            connection.setCodeSigningRequirement(Identifiers.extensionCodeRequirement(build: extensionBuild))
             connection.invalidationHandler = { once.resume(.failure(.connectionFailed("invalidated"))) }
             connection.interruptionHandler = { once.resume(.failure(.connectionFailed("interrupted"))) }
             connection.resume()

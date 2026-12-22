@@ -66,6 +66,21 @@ void WipeIfMutable(NSData *data)
     }
 }
 
+// The core asks at every handshake; the block's buffer is overwritten after copying.
+std::function<std::string()> CoreProvider(OVPNPasswordDataProvider provider)
+{
+    OVPNPasswordDataProvider block = [provider copy];
+    return [block]() -> std::string {
+        @autoreleasepool
+        {
+            NSMutableData *data = block();
+            std::string value = FromData(data);
+            WipeIfMutable(data);
+            return value;
+        }
+    };
+}
+
 } // namespace
 
 @interface OVPNRoute ()
@@ -534,47 +549,21 @@ class BridgeClient final : public ClientAPI::OpenVPNClient
     return [self provideCreds:creds];
 }
 
-- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordData:(NSData *)password
-{
-    ClientAPI::ProvideCreds creds;
-    creds.username = ToStd(username);
-    creds.password = FromData(password);
-    return [self provideCreds:creds];
-}
-
 - (nullable OVPNStatus *)provideUsername:(NSString *)username passwordDataProvider:(OVPNPasswordDataProvider)provider
 {
     ClientAPI::ProvideCreds creds;
     creds.username = ToStd(username);
-    OVPNPasswordDataProvider block = [provider copy];
-    creds.passwordProvider = [block]() -> std::string {
-        @autoreleasepool
-        {
-            NSMutableData *data = block();
-            std::string password = FromData(data);
-            WipeIfMutable(data);
-            return password;
-        }
-    };
+    creds.passwordProvider = CoreProvider(provider);
     return [self provideCreds:creds];
 }
 
-- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordData:(NSData *)password
+- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordDataProvider:(OVPNPasswordDataProvider)provider
                     responseDataProvider:(OVPNPasswordDataProvider)responseProvider
 {
     ClientAPI::ProvideCreds creds;
     creds.username = ToStd(username);
-    creds.password = FromData(password);
-    OVPNPasswordDataProvider block = [responseProvider copy];
-    creds.responseProvider = [block]() -> std::string {
-        @autoreleasepool
-        {
-            NSMutableData *data = block();
-            std::string response = FromData(data);
-            WipeIfMutable(data);
-            return response;
-        }
-    };
+    creds.passwordProvider = CoreProvider(provider);
+    creds.responseProvider = CoreProvider(responseProvider);
     return [self provideCreds:creds];
 }
 

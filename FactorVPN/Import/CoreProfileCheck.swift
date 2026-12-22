@@ -40,13 +40,14 @@ nonisolated enum CertificateInspector {
         var unreadable = 0
         for (tag, label) in [("ca", String(localized: "Zertifizierungsstelle")), ("cert", String(localized: "Client-Zertifikat")),
                              ("extra-certs", String(localized: "Zwischenzertifikat"))] {
-            guard let body = document.inline(tag) else { continue }
-            var failures = 0
-            for cert in OVPNProfileTools.certificates(inPEM: Data(body.utf8), parseFailures: &failures) {
-                result.append((label, CertificateSummary(subject: cert.subject, signatureDigest: cert.signatureDigest,
-                                                         keyType: cert.keyType, keyBits: cert.keyBits, isSelfSigned: cert.isSelfSigned)))
+            for body in document.inlines(tag) {
+                var failures = 0
+                for cert in OVPNProfileTools.certificates(inPEM: Data(body.utf8), parseFailures: &failures) {
+                    result.append((label, CertificateSummary(subject: cert.subject, signatureDigest: cert.signatureDigest,
+                                                             keyType: cert.keyType, keyBits: cert.keyBits, isSelfSigned: cert.isSelfSigned)))
+                }
+                unreadable += failures
             }
-            unreadable += failures
         }
         return (result, unreadable)
     }

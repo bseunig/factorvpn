@@ -18,6 +18,26 @@ nonisolated enum RetryPolicy {
     }
 }
 
+/// What follows a login the server rejected.
+nonisolated enum RejectedLogin: Equatable {
+    /// Once more in the next code window (SPEC 4.4).
+    case retry
+    /// Stage "Immer": a lost connection needs a new login (SPEC 5.2).
+    case reauthenticate
+    case endSession
+
+    /// Once a connection was up, a new login is a reconnect and follows the same rules as after a
+    /// network change; without that, a rejected renegotiation would get around the stage.
+    static func next(afterConnection: Bool, usesTOTP: Bool, alreadyRetried: Bool, policy: CredentialPolicy,
+                     reconnectAutomatically: Bool) -> RejectedLogin {
+        if afterConnection {
+            if !reconnectAutomatically { return .endSession }
+            if policy.requiresAuthenticationToReconnect { return .reauthenticate }
+        }
+        return usesTOTP && !alreadyRetried ? .retry : .endSession
+    }
+}
+
 nonisolated enum ProfileScan {
     /// Looks for a client certificate in the profile bytes, without making a string copy.
     static func hasClientCertificate(_ profile: UnsafeRawBufferPointer) -> Bool {

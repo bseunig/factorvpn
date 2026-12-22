@@ -90,6 +90,8 @@ final class AppModel {
         library = ConnectionLibrary(appSettings: appSettings, simulated: simulated)
         location = simulated ? .applications : Self.currentLocation()
         vpn.sessionOptions = appSettings.sessionOptions
+        vpn.protocolOptions = protocolOptions
+        vpn.mayUseConfiguration = { [weak self] in self.map { !$0.configurationUsedByOtherUser } ?? false }
         vpn.onEvent = { [weak self] text, isError in
             guard let self else { return }
             self.log.add(text, isError: isError)
@@ -317,6 +319,8 @@ final class AppModel {
             return
         }
         extensionUpdate = .idle
+        await pruneOnDemandCopies()
+        await vpn.reloadConfiguration()
         guard !configurationUsedByOtherUser else { return }
         await vpn.applyProtocolOptions(protocolOptions)
         if await vpn.refreshConfiguration(savedByBuild: appSettings.configurationSavedByBuild, currentBuild: appBuild) {
@@ -403,6 +407,20 @@ final class AppModel {
         if extensionReachable == true { log.add(String(localized: "System Extension aktiv")) }
     }
 
+    /// A copy without On-Demand is a leftover, e.g. of a deletion that failed; it would still start the
+    /// tunnel without authentication. Unknown state (nothing loaded) deletes nothing.
+    private func pruneOnDemandCopies() async {
+        guard library.loadError == nil, vpn.configurationState == .installed || vpn.configurationState == .missing else { return }
+        let inUse = vpn.onDemandEnabled || appSettings.onDemandPausedForUpdate
+        var keep = inUse ? vpn.configuredConnectionID : nil
+        if let id = keep, let policy = library.connection(id)?.settings.policy, policy != .never { keep = nil }
+        #if DEBUG
+        // The test scripts start from a copy without On-Demand.
+        if keep == nil, ProcessInfo.processInfo.environment["FACTORVPN_TEST_PRUNE"] != "1" { keep = Self.debugConnectionID }
+        #endif
+        await vpn.pruneOnDemandCopies(keeping: keep)
+    }
+
     /// The copy in the System keychain is readable only by the extension it was written for
     /// (ACL with the signing requirement); a new build writes it again.
     private func refreshOnDemandCopyAfterBuildChange() async {
@@ -423,6 +441,7 @@ final class AppModel {
 
     func settingsChanged() async {
         vpn.sessionOptions = appSettings.sessionOptions
+        await vpn.reloadConfiguration()
         // Otherwise applied at this user's next connection (VPNController.start).
         if configurationUsedByOtherUser {
             vpn.protocolOptions = protocolOptions
@@ -445,6 +464,9 @@ final class AppModel {
                 guard let self, self.bundleWasReplaced else { return }
                 self.extensionUpdate = .appReplaced
             }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.clipboard.clearNow() }
         })
         let workspace = NSWorkspace.shared.notificationCenter
         // Also posted when the user logs out (SPEC 8.6 "beim Abmelden trennen").
@@ -535,9 +557,7 @@ final class AppModel {
 
     func connect(_ id: String) async {
         guard let connection = library.connection(id) else { return }
-        await refreshTunnelStatus()
-        if otherUserSession {
-            // Ending it is up to that user or an administrator, not a side effect of connecting.
+        if await isBlockedByOtherUser() {
             log.add(String(localized: "Verbinden nicht möglich: Ein anderer Benutzer dieses Macs ist verbunden."), isError: true)
             message = Message(title: String(localized: "Ein anderer Benutzer ist verbunden"), text: Self.otherUserText)
             return
@@ -545,6 +565,14 @@ final class AppModel {
         appSettings.lastConnectionID = id
         log.add(String(localized: "Verbinden mit „\(connection.name)“"))
         await vpn.connect(savedConnectionID: id, name: connection.name)
+    }
+
+    /// Ending another user's tunnel or changing the configuration their On-Demand uses is up to that
+    /// user or an administrator, not a side effect of connecting or testing.
+    private func isBlockedByOtherUser() async -> Bool {
+        await vpn.reloadConfiguration()
+        await refreshTunnelStatus()
+        return configurationUsedByOtherUser
     }
 
     func disconnect() {
@@ -604,6 +632,12 @@ final class AppModel {
                                   text: String(localized: "Die gespeicherten Zugangsdaten ließen sich nicht lesen."))
                 return false
             }
+            // First the copy, then the stage: with the copy left, anyone could go on connecting without Touch ID.
+            if settings.policy != .never {
+                let wasOn = onDemandIsOn(for: id)
+                guard await withdrawOnDemand(id) else { return false }
+                if wasOn { log.add(String(localized: "On-Demand ausgeschaltet: nur mit der Stufe „Keine Abfrage“ möglich")) }
+            }
             if case .failure(let error) = await library.save(id: id, settings: settings, secrets: merged, context: context) {
                 message = Message(title: String(localized: "Speichern fehlgeschlagen"), text: String(describing: error))
                 return false
@@ -614,13 +648,24 @@ final class AppModel {
         return true
     }
 
-    /// SPEC 5.4: the copy goes when the stage changes and follows changed credentials and rules.
+    /// SPEC 5.4: On-Demand off and the copy gone, or nothing further happens.
+    private func withdrawOnDemand(_ id: String) async -> Bool {
+        // Without an extension nothing can start from a copy, and the next one prunes it first.
+        let noExtension = simulated ? false : await systemExtension.enabledBuild() == nil
+        if await vpn.disableOnDemand(connectionID: id, evenIfCopyRemains: noExtension) || noExtension {
+            // Otherwise the end of the pause would switch On-Demand on again.
+            if vpn.configuredConnectionID == id { appSettings.onDemandPausedForUpdate = false }
+            return true
+        }
+        message = Message(title: String(localized: "Änderung nicht möglich"),
+                          text: String(localized: "Die Kopie der Zugangsdaten für On-Demand ließ sich nicht löschen, weil die Netzwerkerweiterung nicht antwortet. Mit ihr ließe sich weiter ohne Abfrage verbinden; deshalb wurde nichts geändert. Schließen Sie ein ausstehendes Update ab oder starten Sie den Mac neu und versuchen Sie es dann erneut."))
+        return false
+    }
+
+    /// SPEC 5.4: the copy follows changed credentials and rules. A changed stage removed it before saving.
     private func reconcileOnDemand(_ id: String, previous: ConnectionSettings, now settings: ConnectionSettings, secretsChanged: Bool) async {
-        guard onDemandIsOn(for: id) else { return }
-        if settings.policy != .never {
-            await vpn.disableOnDemand(connectionID: id)
-            log.add(String(localized: "On-Demand ausgeschaltet: nur mit der Stufe „Keine Abfrage“ möglich"))
-        } else if secretsChanged || previous.onDemand != settings.onDemand || previous.remote != settings.remote
+        guard onDemandIsOn(for: id), settings.policy == .never else { return }
+        if secretsChanged || previous.onDemand != settings.onDemand || previous.remote != settings.remote
                     || previous.routing != settings.routing || previous.forcedProtocol != settings.forcedProtocol {
             _ = await vpn.enableOnDemand(connectionID: id, settings: settings.onDemand)
         }
@@ -629,9 +674,9 @@ final class AppModel {
     func delete(_ id: String) async {
         guard let connection = library.connection(id),
               await settingsGuard.authorize(reason: String(localized: "Die Verbindung „\(connection.name)“ löschen")) else { return }
+        // The copy may exist without On-Demand; deleting is harmless if not.
+        guard await withdrawOnDemand(id) else { return }
         if activeConnectionID == id { vpn.disconnect() }
-        // The copy may exist without On-Demand (test scripts); deleting is harmless if not.
-        await vpn.disableOnDemand(connectionID: id)
         if case .failure(let error) = await library.delete(id) {
             message = Message(title: String(localized: "Löschen fehlgeschlagen"), text: String(describing: error))
             return
@@ -647,6 +692,7 @@ final class AppModel {
     /// Only with "Keine Abfrage", after consent and authentication (SPEC 5.4).
     func setOnDemand(_ enabled: Bool, for id: String, consentGiven: Bool, authenticate: Bool = true) async -> Bool {
         guard let connection = library.connection(id) else { return false }
+        await vpn.reloadConfiguration()
         if enabled {
             guard consentGiven, connection.settings.policy == .never else { return false }
             guard !configurationUsedByOtherUser else {
@@ -657,7 +703,7 @@ final class AppModel {
                 guard await settingsGuard.authenticate(reason: String(localized: "On-Demand einschalten")) != nil else { return false }
             }
             if let other = vpn.configuredConnectionID, other != id, vpn.onDemandEnabled {
-                await vpn.disableOnDemand(connectionID: other)
+                guard await withdrawOnDemand(other) else { return false }
             }
             let ok = await vpn.enableOnDemand(connectionID: id, settings: connection.settings.onDemand)
             if ok {
@@ -669,7 +715,12 @@ final class AppModel {
             if authenticate {
                 guard await settingsGuard.authorize(reason: String(localized: "On-Demand ausschalten")) else { return false }
             }
-            await vpn.disableOnDemand(connectionID: id)
+            // The stage stays "Keine Abfrage", so a copy left behind may wait for the next launch.
+            if await !vpn.disableOnDemand(connectionID: id, evenIfCopyRemains: true) {
+                log.add(String(localized: "Die Kopie der Zugangsdaten für On-Demand wird gelöscht, sobald die Netzwerkerweiterung wieder antwortet"), isError: true)
+            }
+            guard !onDemandIsOn(for: id) else { return false }
+            if vpn.configuredConnectionID == id { appSettings.onDemandPausedForUpdate = false }
             log.add(String(localized: "On-Demand für „\(connection.name)“ ausgeschaltet"))
             return true
         }
@@ -705,6 +756,10 @@ final class AppModel {
     /// Returns nil on success, otherwise the reason.
     func testConnection(request: SessionRequest, secrets: Data) async -> String? {
         log.add(String(localized: "Verbindung wird getestet"))
+        if await isBlockedByOtherUser() {
+            log.add(String(localized: "Verbinden nicht möglich: Ein anderer Benutzer dieses Macs ist verbunden."), isError: true)
+            return Self.otherUserText
+        }
         if !simulated, await !ensureCurrentExtension() { return String(localized: "Die System Extension ist nicht bereit.") }
         await vpn.start(request, secrets: secrets)
         let result = await vpn.waitForResult(seconds: request.connectTimeout + 10)

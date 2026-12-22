@@ -72,7 +72,7 @@ Release/        Signieren, Notarisieren, DMG, Appcast
 3. `otp-hook.patch` anwenden. Er ergänzt `ProvideCreds::passwordProvider`.
 4. `OPENVPN_EXTERNAL_TUN_FACTORY` definieren und einen eigenen `TunClient` schreiben, der Pakete über `packetFlow` liest und schreibt. Der normale macOS-Weg des Core würde selbst ein utun-Gerät und Routen anlegen und braucht root. Nicht per privater API oder Dateideskriptor-Suche an das utun-Gerät gehen.
 5. Der Core läuft in der Extension als root und verarbeitet Daten aus dem Netz. Nur benötigte Teile einbauen, Compiler-Härtung einschalten (`-fstack-protector-strong`, libc++-Hardening), Ausnahmen an der Brücke abfangen.
-6. Servereinstellungen über `TunProp::configure_builder` mit `TunBuilderCapture` einsammeln und in `NEPacketTunnelNetworkSettings` übersetzen: IPv4/IPv6, ein- und ausgeschlossene Routen, MTU, DNS-Server, Suchdomänen, Split-DNS.
+6. Servereinstellungen über `TunProp::configure_builder` mit `TunBuilderCapture` einsammeln und in `NEPacketTunnelNetworkSettings` übersetzen: IPv4/IPv6, ein- und ausgeschlossene Routen, MTU, DNS-Server, Suchdomänen, Split-DNS. `block-ipv6` beachten; bei „Gesamter Verkehr“ eine IP-Familie, die der Server nicht anbietet, in den Tunnel leiten und verwerfen, statt sie am Tunnel vorbeizulassen.
 7. Threads: `packetFlow`-Callbacks laufen nicht auf dem Core-Thread und werden in dessen `io_context` gereicht. `connect()` blockiert und braucht einen eigenen Thread.
 8. Mit externem Tun ist die Schlaf- und Netzerkennung des Core nicht aktiv. Das übernimmt der Provider mit `sleep`/`wake` und `NWPathMonitor`.
 
@@ -165,13 +165,15 @@ Bei On-Demand startet macOS den Tunnel ohne die App. Die Extension braucht die D
 - Beim Einschalten erklären: Passwort und Secret werden zusätzlich systemweit abgelegt, Administratoren dieses Macs könnten sie auslesen. Erst nach Zustimmung und Authentifizierung fortfahren.
 - Die **Extension** schreibt die Kopie, nicht die App. Zugriff per ACL auf die Extension beschränken.
 - Kopie löschen, sobald On-Demand ausgeschaltet, die Stufe geändert, die Verbindung gelöscht oder die Extension entfernt wird. Änderungen an den Zugangsdaten übernehmen.
+- Lässt sich die Kopie nicht löschen, wird eine strengere Stufe nicht gespeichert und die Verbindung nicht gelöscht. Verwaiste Kopien räumt die App beim Start auf.
+- Die Attribute des Eintrags kann jeder Benutzer lesen: Dort steht nur die Benutzer-ID, Benutzername und Server liegen im geschützten Inhalt.
 
 ### 5.5 XPC absichern
 
 Der Dienst ist im ganzen System erreichbar, jeder Prozess kann eine Verbindung versuchen.
 
 - App verbindet sich mit der Option `.privileged`.
-- Extension prüft jede Verbindung mit einer Code-Signing-Anforderung: Apple-Anker, eigene Team-ID, Bundle-ID der App. Alles andere sofort ablehnen. Nicht über die Prozess-ID prüfen.
+- Extension prüft jede Verbindung mit einer Code-Signing-Anforderung: Apple-Anker, eigene Team-ID, Bundle-ID der App, derselbe Build; in veröffentlichten Fassungen zusätzlich Developer ID. Alles andere sofort ablehnen. Nicht über die Prozess-ID prüfen.
 - Benutzer-ID der Verbindung bestimmen. Ein Benutzer sieht, steuert und überschreibt nur eigene Sitzungen und Kopien. Andere Benutzer erfahren höchstens, dass ein VPN aktiv ist; trennen darf es jeder Administrator.
 - Schmales, versioniertes Protokoll mit Größenbegrenzung und fester Typliste. Bei abweichender Version von App und Extension erst aktualisieren, dann verbinden.
 - Tests: falsch signierter Client, fremder Benutzer, abgelaufenes und doppelt benutztes Token, übergroße Nachricht.
@@ -245,7 +247,7 @@ Abgelehnte, ausstehende und einen Neustart verlangende Zustände anzeigen und sp
 
 - Allgemein: Start bei Anmeldung (`SMAppService`), Menüleistensymbol, Dock-Symbol, Mitteilungen, beim Start verbinden.
 - Updates: automatisch suchen (Standard an), automatisch laden und installieren (Standard an), „Jetzt suchen“.
-- Verbindung: automatisch neu verbinden, Verhalten nach Ruhezustand, beim Ruhezustand trennen, beim Abmelden trennen (Standard an), Zeitlimit, Datenverkehr außerhalb des VPN blockieren (`includeAllNetworks`), lokales Netz erlauben (`excludeLocalNetworks`).
+- Verbindung: automatisch neu verbinden, Verhalten nach Ruhezustand, beim Ruhezustand trennen, beim Abmelden trennen (Standard an; setzt auch die Extension durch, falls die App beendet ist), Zeitlimit, Datenverkehr außerhalb des VPN blockieren (`includeAllNetworks`), lokales Netz erlauben (`excludeLocalNetworks`). Routen des Tunnels gelten immer verbindlich (`enforceRoutes`).
 - Sicherheit: „Änderungen schützen“, Dauer der Freigabe, Standardstufe für neue Verbindungen.
 - Erweitert: Protokollstufe, Protokoll exportieren, Lizenzen.
 

@@ -61,7 +61,7 @@ final class AppSettings {
 
     var sessionOptions: SessionOptions {
         SessionOptions(connectTimeout: connectTimeout, reconnectAutomatically: reconnectAutomatically,
-                       verboseLog: logLevel == .verbose)
+                       verboseLog: logLevel == .verbose, disconnectOnLogout: disconnectOnLogout)
     }
 
     private func store(_ key: String, _ value: Any?) {

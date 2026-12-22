@@ -34,19 +34,25 @@ final class SettingsGuard {
     private(set) var isProtected: Bool
     private(set) var unlockDuration: UnlockDuration
     private(set) var unlockedUntil: Date?
+    /// Changes with every lock, also while nothing was unlocked; views hide revealed codes then.
+    private(set) var lockCount = 0
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let authenticator: any OwnerAuthenticator
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let expirySleep: @Sendable (Duration) async -> Void
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var authenticating = false
+    @ObservationIgnored private var expiry: Task<Void, Never>?
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "guard")
 
     private static let protectedKey = "protectChanges"
     private static let durationKey = "protectChangesDuration"
 
     init(defaults: UserDefaults = .standard, authenticator: any OwnerAuthenticator = SystemAuthenticator(),
-         now: @escaping () -> Date = { .now }, observeSystem: Bool = true) {
+         now: @escaping () -> Date = { .now }, observeSystem: Bool = true,
+         expirySleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+        self.expirySleep = expirySleep
         self.defaults = defaults
         self.authenticator = authenticator
         self.now = now
@@ -77,6 +83,7 @@ final class SettingsGuard {
             let context = try await authenticator.authenticate(reason: reason)
             if unlockDuration != .immediately {
                 unlockedUntil = now().addingTimeInterval(TimeInterval(unlockDuration.rawValue))
+                scheduleExpiry()
             }
             logger.notice("Änderungen freigegeben")
             return context
@@ -104,7 +111,21 @@ final class SettingsGuard {
         if value == .immediately { lock(reason: "sofort sperren") }
     }
 
+    /// Views only redraw when a property changes, so an open settings window would stay usable.
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        let duration = Duration.seconds(unlockDuration.rawValue)
+        expiry = Task { [weak self, expirySleep] in
+            await expirySleep(duration)
+            guard !Task.isCancelled else { return }
+            self?.lock(reason: "Zeit abgelaufen")
+        }
+    }
+
     func lock(reason: String) {
+        lockCount += 1
+        expiry?.cancel()
+        expiry = nil
         guard unlockedUntil != nil else { return }
         unlockedUntil = nil
         logger.notice("Einstellungen gesperrt: \(reason, privacy: .public)")

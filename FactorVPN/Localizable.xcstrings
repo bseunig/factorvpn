@@ -150,6 +150,9 @@
     "Andere Datei …" : {
 
     },
+    "Änderung nicht möglich" : {
+
+    },
     "Änderungen schützen" : {
 
     },
@@ -443,6 +446,12 @@
     "Die gespeicherten Zugangsdaten ließen sich nicht lesen." : {
 
     },
+    "Die Kopie der Zugangsdaten für On-Demand ließ sich nicht löschen, weil die Netzwerkerweiterung nicht antwortet. Mit ihr ließe sich weiter ohne Abfrage verbinden; deshalb wurde nichts geändert. Schließen Sie ein ausstehendes Update ab oder starten Sie den Mac neu und versuchen Sie es dann erneut." : {
+
+    },
+    "Die Kopie der Zugangsdaten für On-Demand wird gelöscht, sobald die Netzwerkerweiterung wieder antwortet" : {
+
+    },
     "Die Passphrase aus der Datei „%@“ wird nicht übernommen. FactorVPN fragt sie selbst ab." : {
 
     },
@@ -495,7 +504,7 @@
     "Doktorhut" : {
 
     },
-    "Drucker, AirPlay und AirDrop bleiben erreichbar. Wirkt nur zusammen mit der Sperre darüber." : {
+    "Drucker, AirPlay und AirDrop bleiben erreichbar, auch wenn aller Verkehr durch das VPN geht." : {
 
     },
     "Durch Komma getrennt" : {
@@ -691,6 +700,9 @@
     "Getrennt lassen" : {
 
     },
+    "Gilt ab der nächsten Verbindung auch, wenn FactorVPN beendet ist. Beim schnellen Benutzerwechsel und mit On-Demand bleibt der Tunnel für den ganzen Mac bestehen." : {
+
+    },
     "Globus" : {
 
     },
@@ -719,6 +731,9 @@
 
     },
     "Importieren Sie ein OpenVPN-Profil (.ovpn, .conf) oder den Export Ihrer Firewall (.zip, .tgz)." : {
+
+    },
+    "In Kommentaren versteckte Anweisungen wurden entfernt: %@. Prüfen Sie, ob das Profil aus einer vertrauenswürdigen Quelle stammt." : {
 
     },
     "Installieren und neu starten" : {
@@ -808,7 +823,7 @@
     "macOS lädt die Netzwerk-Erweiterung nur aus dem Ordner „Programme“. Ziehen Sie FactorVPN dorthin und starten Sie es von dort neu." : {
 
     },
-    "macOS startet die Verbindung dann ohne FactorVPN. Dafür werden Passwort und TOTP-Secret zusätzlich im System-Schlüsselbund abgelegt, den nur die FactorVPN-Extension lesen darf. Administratoren dieses Macs könnten sie dennoch auslesen." : {
+    "macOS startet die Verbindung dann ohne FactorVPN, für den ganzen Mac und alle seine Benutzer. Dafür werden Passwort und TOTP-Secret zusätzlich im System-Schlüsselbund abgelegt, den nur die FactorVPN-Extension lesen darf. Administratoren dieses Macs könnten sie dennoch auslesen." : {
 
     },
     "Mehrere Dateien auf einmal wählen …" : {

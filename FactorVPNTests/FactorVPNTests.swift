@@ -57,10 +57,20 @@ struct IdentifierTests {
     }
 
     @Test func codeRequirementsPinTeamAndIdentifier() {
-        #expect(Identifiers.appCodeRequirement.contains("anchor apple generic"))
-        #expect(Identifiers.appCodeRequirement.contains("identifier \"dev.seunig.FactorVPN\""))
-        #expect(Identifiers.appCodeRequirement.contains("certificate leaf[subject.OU] = \"V9PYQ4Z4R8\""))
-        #expect(Identifiers.extensionCodeRequirement.contains("identifier \"dev.seunig.FactorVPN.Tunnel\""))
+        let app = Identifiers.appCodeRequirement(build: "123")
+        #expect(app.contains("anchor apple generic"))
+        #expect(app.contains("identifier \"dev.seunig.FactorVPN\""))
+        #expect(app.contains("certificate leaf[subject.OU] = \"V9PYQ4Z4R8\""))
+        #expect(app.contains("info [CFBundleVersion] = \"123\""))
+        #expect(Identifiers.extensionCodeRequirement(build: "123").contains("identifier \"dev.seunig.FactorVPN.Tunnel\""))
+        #expect(!Identifiers.appCodeRequirement(build: "1\" or anchor apple or \"").contains("or anchor"))
+    }
+
+    @Test func codeRequirementsAreValid() {
+        for text in [Identifiers.appCodeRequirement(build: "123"), Identifiers.extensionCodeRequirement(build: "123")] {
+            var requirement: SecRequirement?
+            #expect(SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess)
+        }
     }
 }
 

@@ -12,8 +12,18 @@ foreign=0
 [[ ${1:-} == --foreign ]] && foreign=1
 mkdir -p $out
 
-swiftc -swift-version 6 -O -o $out/probe \
-  $root/Scripts/xpc-probe/main.swift $root/Shared/*.swift $root/FactorVPN/XPCClient.swift
+# The extension accepts only its own build, which a bare tool states in an embedded Info.plist.
+# DEBUG: a released extension takes no client with an Apple Development signature at all.
+app_build=$(plutil -extract CFBundleVersion raw /Applications/FactorVPN.app/Contents/Info.plist)
+build_probe() { # output build
+  plutil -create xml1 $out/$1.plist
+  plutil -insert CFBundleIdentifier -string dev.seunig.FactorVPN $out/$1.plist
+  plutil -insert CFBundleVersion -string $2 $out/$1.plist
+  swiftc -swift-version 6 -O -D DEBUG -o $out/$1 -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker $out/$1.plist \
+    $root/Scripts/xpc-probe/main.swift $root/Shared/*.swift $root/FactorVPN/XPCClient.swift
+}
+build_probe probe $app_build
+build_probe probe-alt $((app_build - 1))
 
 failures=0
 report() { # name expected actual result
@@ -22,7 +32,7 @@ report() { # name expected actual result
 outcome() { case $1 in 0) print angenommen;; 1) print abgewiesen;; 3) print unerwartet;; *) print fehler;; esac }
 variant() { # name sign identifier expected [mode]
   local name=$1 result code=0
-  cp $out/probe $out/$name
+  cp $out/${probe:-probe} $out/$name
   codesign -f -s "$2" -i "$3" $out/$name 2>/dev/null
   result=$($out/$name ${5:-ping}) || code=$?
   report "$name${5:+ $5}" $4 $(outcome $code) "$result"
@@ -30,6 +40,7 @@ variant() { # name sign identifier expected [mode]
 
 variant adhoc-app-kennung - dev.seunig.FactorVPN abgewiesen
 variant team-fremde-kennung "$identity" dev.seunig.FactorVPN.probe abgewiesen
+probe=probe-alt variant team-anderer-build "$identity" dev.seunig.FactorVPN abgewiesen
 variant team-app-kennung "$identity" dev.seunig.FactorVPN angenommen
 for mode in oversized oversized-secrets; do
   code=0; result=$($out/team-app-kennung $mode) || code=$?

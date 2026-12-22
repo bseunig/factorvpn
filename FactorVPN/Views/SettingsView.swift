@@ -154,6 +154,8 @@ private struct ConnectionSettingsPane: View {
                 }
                 .disabled(!model.appSettings.disconnectOnSleep)
                 Toggle("Beim Abmelden trennen", isOn: Bindable(model.appSettings).disconnectOnLogout)
+                Text("Gilt ab der nächsten Verbindung auch, wenn FactorVPN beendet ist. Beim schnellen Benutzerwechsel und mit On-Demand bleibt der Tunnel für den ganzen Mac bestehen.")
+                    .font(.callout).foregroundStyle(.secondary)
                 Picker("Zeitlimit für den Aufbau", selection: Bindable(model.appSettings).connectTimeout) {
                     ForEach(AppSettings.timeoutChoices, id: \.self) { Text(String(localized: "\($0) s")).tag($0) }
                 }
@@ -163,8 +165,7 @@ private struct ConnectionSettingsPane: View {
                 Text("Solange die Verbindung besteht, geht fast aller Verkehr durch den Tunnel, auch der von Programmen mit eigenen Routen.")
                     .font(.callout).foregroundStyle(.secondary)
                 Toggle("Lokales Netz erlauben", isOn: Bindable(model.appSettings).allowLocalNetwork)
-                    .disabled(!model.appSettings.blockOutsideTunnel)
-                Text("Drucker, AirPlay und AirDrop bleiben erreichbar. Wirkt nur zusammen mit der Sperre darüber.")
+                Text("Drucker, AirPlay und AirDrop bleiben erreichbar, auch wenn aller Verkehr durch das VPN geht.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

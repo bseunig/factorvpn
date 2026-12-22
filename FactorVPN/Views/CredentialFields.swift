@@ -7,6 +7,10 @@ struct CredentialFields: View {
     let summary: ProfileSummary
     /// Editor: authenticates and returns the stored TOTP to compare codes with the authenticator app.
     var revealStoredCode: (() async -> TOTP?)?
+    /// Changes when the settings lock (SettingsGuard.lockCount); a revealed code disappears then.
+    var lockCount = 0
+
+    private static let revealDuration = Duration.seconds(60)
 
     @State private var revealed: TOTP?
     @State private var qrError: String?
@@ -90,6 +94,11 @@ struct CredentialFields: View {
             }
         } else if let revealed {
             CurrentCode(totp: revealed)
+                .task {
+                    try? await Task.sleep(for: Self.revealDuration)
+                    if !Task.isCancelled { self.revealed = nil }
+                }
+                .onChange(of: lockCount) { self.revealed = nil }
         } else if form.hasStoredSecrets, let revealStoredCode {
             LabeledContent("Aktueller Code") {
                 Button("Nach Authentifizierung anzeigen") {

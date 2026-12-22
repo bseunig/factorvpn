@@ -10,6 +10,8 @@ autoreleasepool {
     NEProvider.startSystemExtensionMode()
 }
 
+OnDemandStore.migrateLegacyCopies()
+
 let xpcServer = XPCServer(extensionBuild: bundleVersion)
 xpcServer.start()
 

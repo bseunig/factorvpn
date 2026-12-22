@@ -28,8 +28,8 @@ Nicht möglich: TAP (Layer 2) und `fragment`; beides unterstützt OpenVPN 3 Core
 
 ## Sicherheit in Kürze
 
-- Zugangsdaten liegen im Schlüsselbund Ihres Benutzers. Die Netzwerkerweiterung erhält sie nur für die Dauer einer Sitzung und überschreibt sie danach. Nur für On-Demand legt sie selbst eine Kopie im System-Schlüsselbund an, die nur sie lesen kann.
-- App und Erweiterung sprechen über einen XPC-Kanal, der nur Programme mit der Signatur von FactorVPN annimmt.
+- Zugangsdaten liegen im Schlüsselbund Ihres Benutzers. Die Netzwerkerweiterung erhält sie nur für die Dauer einer Sitzung und überschreibt sie danach. Nur für On-Demand legt sie selbst eine Kopie im System-Schlüsselbund an, die nur sie ohne Rückfrage lesen kann; Administratoren dieses Macs könnten sie auslesen.
+- App und Erweiterung sprechen über einen XPC-Kanal, der nur die FactorVPN-App desselben Builds annimmt.
 - Die VPN-Konfiguration gilt für den ganzen Mac. Andere Benutzer desselben Macs sehen nur, dass ein VPN aktiv ist, nicht welches und wohin. Verbinden können sie sich erst, wenn die laufende Verbindung beendet ist.
 - Passwörter, Codes, Secrets, Tokens und Schlüssel erscheinen in keinem Protokoll, auch nicht in der Stufe „Ausführlich“. Benutzername, Server und Adressen protokolliert FactorVPN als private Daten.
 

@@ -15,6 +15,10 @@ nonisolated struct TunnelNetworkPlan: Sendable, Equatable {
     var ipv6PrefixLength = 128
     var redirectIPv4 = false
     var redirectIPv6 = false
+    /// The whole address family goes into the tunnel and is dropped there (`dropsPacket`), because the
+    /// VPN does not carry it. Without this it would bypass the VPN.
+    var blockIPv4 = false
+    var blockIPv6 = false
     var includedIPv4Routes: [Route] = []
     var excludedIPv4Routes: [Route] = []
     var includedIPv6Routes: [Route] = []
@@ -25,29 +29,61 @@ nonisolated struct TunnelNetworkPlan: Sendable, Equatable {
     var searchDomains: [String] = []
     var mtu = 0
 
+    /// Only sources of dropped packets: RFC 7600 dummy address and a fixed ULA. With a ULA source
+    /// macOS prefers IPv4 for destinations that have both.
+    static let blockedIPv4Source = "192.0.0.8"
+    static let blockedIPv6Source = "fd46:6163:746f::1"
+
+    /// First byte of an IP packet: the version is in the upper half.
+    func dropsPacket(_ packet: Data) -> Bool {
+        switch packet.first.map({ $0 >> 4 }) {
+        case 4: blockIPv4
+        case 6: blockIPv6
+        default: false
+        }
+    }
+
+    /// macOS does not enforce a default route (`enforceRoutes`): it even blocks what would only match that.
+    /// The two halves of the address space are enforced; the default route keeps the tunnel primary (DNS).
+    private static var wholeIPv4: [NEIPv4Route] {
+        [.default()] + ["0.0.0.0", "128.0.0.0"].map { NEIPv4Route(destinationAddress: $0, subnetMask: mask(prefixLength: 1)) }
+    }
+
+    private static var wholeIPv6: [NEIPv6Route] {
+        [.default()] + ["::", "8000::"].map { NEIPv6Route(destinationAddress: $0, networkPrefixLength: 1) }
+    }
+
     func makeSettings() -> NEPacketTunnelNetworkSettings {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: remoteAddress)
 
-        if let ipv4Address {
+        if blockIPv4 {
+            let ipv4 = NEIPv4Settings(addresses: [ipv4Address ?? Self.blockedIPv4Source], subnetMasks: [Self.mask(prefixLength: 32)])
+            ipv4.includedRoutes = Self.wholeIPv4
+            settings.ipv4Settings = ipv4
+        } else if let ipv4Address {
             let ipv4 = NEIPv4Settings(addresses: [ipv4Address], subnetMasks: [Self.mask(prefixLength: ipv4PrefixLength)])
             var included = includedIPv4Routes.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: Self.mask(prefixLength: $0.prefixLength)) }
             // The tunnel subnet itself (topology subnet), so the server and other peers are reachable.
             if ipv4PrefixLength < 32, let network = Self.ipv4Network(ipv4Address, prefixLength: ipv4PrefixLength) {
                 included.append(NEIPv4Route(destinationAddress: network, subnetMask: Self.mask(prefixLength: ipv4PrefixLength)))
             }
-            if redirectIPv4 { included.append(.default()) }
+            if redirectIPv4 { included += Self.wholeIPv4 }
             ipv4.includedRoutes = included
             ipv4.excludedRoutes = excludedIPv4Routes.map { NEIPv4Route(destinationAddress: $0.address, subnetMask: Self.mask(prefixLength: $0.prefixLength)) }
             settings.ipv4Settings = ipv4
         }
 
-        if let ipv6Address {
+        if blockIPv6 {
+            let ipv6 = NEIPv6Settings(addresses: [ipv6Address ?? Self.blockedIPv6Source], networkPrefixLengths: [128])
+            ipv6.includedRoutes = Self.wholeIPv6
+            settings.ipv6Settings = ipv6
+        } else if let ipv6Address {
             let ipv6 = NEIPv6Settings(addresses: [ipv6Address], networkPrefixLengths: [NSNumber(value: ipv6PrefixLength)])
             var included = includedIPv6Routes.map { NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefixLength)) }
             if ipv6PrefixLength < 128, let network = Self.ipv6Network(ipv6Address, prefixLength: ipv6PrefixLength) {
                 included.append(NEIPv6Route(destinationAddress: network, networkPrefixLength: NSNumber(value: ipv6PrefixLength)))
             }
-            if redirectIPv6 { included.append(.default()) }
+            if redirectIPv6 { included += Self.wholeIPv6 }
             ipv6.includedRoutes = included
             ipv6.excludedRoutes = excludedIPv6Routes.map { NEIPv6Route(destinationAddress: $0.address, networkPrefixLength: NSNumber(value: $0.prefixLength)) }
             settings.ipv6Settings = ipv6

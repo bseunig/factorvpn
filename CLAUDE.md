@@ -62,13 +62,15 @@ TestServer/run-core-tests.sh [fixed nocache provider token]
 
 # Tunnel-Abnahme (Etappe 3) mit dem Debug-Build in /Applications; FactorVPN darf nicht laufen.
 # --activate ersetzt vorher die Extension. "full" leitet den ganzen Mac etwa eine Minute in den Container.
-TestServer/run-tunnel-tests.sh [--activate] [split full]
+# ipv4only und blockipv6 prüfen, dass IPv6 nicht am Tunnel vorbeiläuft (leiten ebenfalls den ganzen Mac um).
+TestServer/run-tunnel-tests.sh [--activate] [split full ipv4only blockipv6]
 
 # Anmelde-Abnahme (Etappe 4): Stufen × Verbinden/Neuverhandlung/Netzwechsel, Abbruch nach zwei Codes,
 # Token-Fälle, Variante 3, On-Demand. onConnect/always fragen Touch ID; --sleep schickt den Mac je Stufe
 # in den Ruhezustand; der Netzwechsel schaltet WLAN kurz aus. Braucht vorher Scripts/xpc-probe.sh.
-# "static" prüft die Static Challenge gegen Variante 8.
-TestServer/run-auth-tests.sh [--activate] [--sleep] [never onConnect always lockout tokens reuse ondemand static]
+# "static" prüft die Static Challenge gegen Variante 8, "rejected" (Touch ID) eine abgelehnte Neuverhandlung
+# in der Stufe „Immer“, "orphan" eine verwaiste On-Demand-Kopie.
+TestServer/run-auth-tests.sh [--activate] [--sleep] [never onConnect always lockout tokens reuse ondemand static rejected orphan]
 
 # Protokollprüfung (Etappe 6): sucht die Geheimnisse des Testservers in allen Protokollen. --profile erzeugt
 # ein Konfigurationsprofil, das private Werte und Debug-Meldungen von FactorVPN sichtbar macht (macOS 27
@@ -126,6 +128,14 @@ Release/vm/feed-server.sh serve
 - Schlüsselbund der App: Zugangsdaten in einem geschützten Eintrag (Stufe = dessen Zugriffsschutz), die unkritischen Einstellungen in einem zweiten, ungeschützten. macOS fragt sonst schon beim Lesen der Attribute eines geschützten Eintrags nach Touch ID.
 - Die Netzbeobachtung der Extension zählt eigene `utun`-Schnittstellen nicht mit; sie wechseln bei jedem Setzen der Netzwerkeinstellungen und lösten sonst eine Schleife von Neuverbindungen aus.
 - Abnahme mit Ruhezustand: `pmset sleepnow` schaltet bei zugeklapptem Mac mit externem Bildschirm nur den Bildschirm aus; der Benutzer wählt Apple-Menü > Ruhezustand. Die private WLAN-Adresse muss für den Netzwechsel-Test „Aus“ oder „Fest“ sein, sonst wechselt die Adresse des Macs und damit die des Testservers.
+
+- Die XPC-Anforderung verlangt denselben Build auf beiden Seiten (`Identifiers.appCodeRequirement(build:)`), außerhalb von Debug auch Developer ID. Nach jedem Neubau gehören App und Extension also nur nach dem Aktivieren zusammen.
+- `enforceRoutes` gilt nicht für Standardrouten: macOS sperrt dann, was nur die Standardroute trifft (gemessen auf macOS 27.3). `TunnelNetworkPlan` setzt deshalb zusätzlich die beiden Hälften des Adressraums (`0.0.0.0/1`, `128.0.0.0/1`, `::/1`, `8000::/1`).
+- Die Sandbox der Extension verbietet `utmpx`; wer am Bildschirm angemeldet ist, liefert `ConsoleSessions` aus dem Dynamic Store. Nach `cancelTunnelWithError` ruft macOS `stopTunnel` nicht auf: selbst aufräumen.
+- `curl -6` mit Namen verbindet auch über IPv4 (`::ffff:…`); IPv6-Prüfungen nur mit fester Adresse. IPv6 am Tunnel vorbei wurde in der Test-VM mit einer gesetzten Standardroute und `tcpdump` geprüft.
+- Verwaiste On-Demand-Kopien löscht die App beim Start. Debug-Builds nehmen die Testverbindung davon aus, außer mit `FACTORVPN_TEST_PRUNE=1`.
+- Texte des Core (Serverantworten, Profilteile) nur `.private` protokollieren; öffentlich sind Domäne und Code (`TunnelError.logText`).
+- Was der Core als Anweisung liest, muss auch der Import sehen: `setenv opt X`, `# OVPN_ACCESS_SERVER_…`-Kommentare und mehrfache Blöcke behandelt `ProfileDocument`. Bei einem Core-Update prüfen, ob neue Wege dazugekommen sind.
 
 ## Oberfläche (Etappe 5)
 

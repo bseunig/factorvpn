@@ -12,6 +12,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private let currentSession = Mutex<TunnelSession?>(nil)
     private let pathQueue = DispatchQueue(label: "dev.seunig.FactorVPN.path")
     private let stopRequested = Mutex(false)
+    private let logoutWatcher = Mutex<LogoutWatcher?>(nil)
 
     private struct PathState {
         var monitor: NWPathMonitor?
@@ -47,7 +48,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             handover: handover,
             applySettings: { [weak self] plan in
                 guard let self else { return }
-                self.logger.notice("Netzwerkeinstellungen: IPv4 \(plan.ipv4Address != nil, privacy: .public), IPv6 \(plan.ipv6Address != nil, privacy: .public), Standardroute \(plan.redirectIPv4, privacy: .public)/\(plan.redirectIPv6, privacy: .public), Routen \(plan.includedIPv4Routes.count + plan.includedIPv6Routes.count, privacy: .public), ausgeschlossen \(plan.excludedIPv4Routes.count + plan.excludedIPv6Routes.count, privacy: .public), DNS \(plan.dnsServers.count, privacy: .public), Split-DNS \(plan.dnsMatchDomains.count, privacy: .public)")
+                self.logger.notice("Netzwerkeinstellungen: IPv4 \(plan.ipv4Address != nil, privacy: .public), IPv6 \(plan.ipv6Address != nil, privacy: .public), Standardroute \(plan.redirectIPv4, privacy: .public)/\(plan.redirectIPv6, privacy: .public), gesperrt \(plan.blockIPv4, privacy: .public)/\(plan.blockIPv6, privacy: .public), Routen \(plan.includedIPv4Routes.count + plan.includedIPv6Routes.count, privacy: .public), ausgeschlossen \(plan.excludedIPv4Routes.count + plan.excludedIPv6Routes.count, privacy: .public), DNS \(plan.dnsServers.count, privacy: .public), Split-DNS \(plan.dnsMatchDomains.count, privacy: .public)")
                 try await self.setTunnelNetworkSettings(plan.makeSettings())
                 self.startReadingPackets()
             },
@@ -62,7 +63,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             try await session.start()
             if onDemand { TunnelRegistry.shared.recordOnDemandResult(session.connectionID, succeeded: true) }
         } catch {
-            logger.error("Tunnel nicht aufgebaut: \(error.localizedDescription, privacy: .public)")
+            logger.error("Tunnel nicht aufgebaut: \(TunnelError.logText(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)")
             if onDemand { TunnelRegistry.shared.recordOnDemandResult(session.connectionID, succeeded: false) }
             if error as? TunnelError == .authenticationFailed(retried: true) {
                 TunnelRegistry.shared.lockOut(session.connectionID)
@@ -72,7 +73,32 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             throw error
         }
         startPathMonitor()
+        // On-Demand belongs to the whole Mac and would restart at once.
+        if !onDemand, session.request.disconnectOnLogout { watchForLogout(of: session) }
         logger.notice("Tunnel aufgebaut")
+    }
+
+    /// The app disconnects at logout as well, but it may have been quit; without this the next user of
+    /// the Mac would go on using the tunnel.
+    private func watchForLogout(of session: TunnelSession) {
+        guard ConsoleSessions.current().hasLogin(of: session.ownerUserID) else {
+            logger.notice("Abmelden wird nicht beobachtet: Benutzer ohne Anmeldung am Bildschirm")
+            return
+        }
+        let watcher = LogoutWatcher(userID: session.ownerUserID) { [weak self] in
+            guard let self, let session = self.currentSession.withLock({ $0 }) else { return }
+            self.logger.notice("Benutzer abgemeldet; Tunnel wird getrennt")
+            self.stopPathMonitor()
+            session.stop()
+            TunnelRegistry.shared.clear(session)
+            self.cancelTunnelWithError(TunnelError.loggedOut)
+        }
+        if watcher == nil {
+            logger.error("Abmelden lässt sich nicht beobachten")
+        } else {
+            logger.notice("Abmelden wird beobachtet")
+        }
+        logoutWatcher.withLock { $0 = watcher }
     }
 
     private func redeemHandover(options: [String: NSObject]?) throws -> SessionStore.Handover {
@@ -113,6 +139,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         logger.notice("stopTunnel aufgerufen, Grund \(reason.rawValue, privacy: .public)")
         stopRequested.withLock { $0 = true }
         stopPathMonitor()
+        logoutWatcher.withLock { $0 = nil }
         TunnelRegistry.shared.beginDisconnect()
         let session = currentSession.withLock { s in
             defer { s = nil }
@@ -215,9 +242,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             TunnelRegistry.shared.setReasserting(false)
             reasserting = false
         case .ended(let error):
-            logger.error("Tunnel beendet: \(error?.localizedDescription ?? "-", privacy: .public)")
-            if error == .authenticationFailed(retried: true), let session = currentSession.withLock({ $0 }) {
-                TunnelRegistry.shared.lockOut(session.connectionID)
+            logger.error("Tunnel beendet: \(error?.logText ?? "-", privacy: .public) \(error?.localizedDescription ?? "-", privacy: .private)")
+            if let session = currentSession.withLock({ $0 }) {
+                if error == .authenticationFailed(retried: true) { TunnelRegistry.shared.lockOut(session.connectionID) }
+                // macOS does not call stopTunnel after cancelTunnelWithError.
+                TunnelRegistry.shared.clear(session)
             }
             stopPathMonitor()
             cancelTunnelWithError(error ?? TunnelError.connectionFailed(String(localized: "Verbindung beendet")))

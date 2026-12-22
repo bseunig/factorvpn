@@ -53,7 +53,7 @@ nonisolated enum ProfileImporter {
         var removedExecuting: [String] = []
         var index = 0
         while index < document.lines.count {
-            guard case .directive(let name, let args) = document.lines[index] else { index += 1; continue }
+            guard case .directive(let name, let args, _) = document.lines[index] else { index += 1; continue }
             if executingDirectives.contains(name) {
                 removedExecuting.append(name)
                 document.lines.remove(at: index)
@@ -107,6 +107,13 @@ nonisolated enum ProfileImporter {
             let names = Array(Set(removedExecuting)).sorted().joined(separator: ", ")
             result.findings.append(ImportFinding(severity: .notice,
                 message: String(localized: "Ausführende Optionen werden nie ausgeführt und wurden entfernt: \(names).")))
+        }
+        // After embedding, since referenced files may carry such lines as well.
+        let hidden = document.removeHiddenDirectives()
+        if !hidden.isEmpty {
+            let names = Array(Set(hidden)).sorted().joined(separator: ", ")
+            result.findings.append(ImportFinding(severity: .warning,
+                message: String(localized: "In Kommentaren versteckte Anweisungen wurden entfernt: \(names). Prüfen Sie, ob das Profil aus einer vertrauenswürdigen Quelle stammt.")))
         }
         result.document = document
         return result

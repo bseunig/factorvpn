@@ -19,10 +19,19 @@
     "Der Server hat die Anmeldung zweimal abgelehnt, auch mit einem neuen Code. Um eine Sperre des Kontos zu vermeiden, wird es nicht weiter versucht. Prüfen Sie Passwort und TOTP-Secret und ob die Uhrzeit dieses Macs stimmt." : {
 
     },
+    "Der Server leitet nur IPv4 durch das VPN; IPv6 läuft daran vorbei. „Gesamter Verkehr durch das VPN“ im Editor verhindert das." : {
+
+    },
+    "Der Server nennt keinen DNS-Server; Namen löst weiter das lokale Netz auf." : {
+
+    },
     "Die Anmeldung wurde zuletzt abgelehnt. Bitte in FactorVPN neu verbinden." : {
 
     },
     "Die Netzwerkeinstellungen ließen sich nicht setzen: %@" : {
+
+    },
+    "Die Verbindung wurde beim Abmelden getrennt." : {
 
     },
     "Die Verbindung wurde unterbrochen. Automatisches Neuverbinden ist ausgeschaltet." : {

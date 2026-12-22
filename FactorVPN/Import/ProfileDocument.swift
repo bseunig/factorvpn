@@ -4,7 +4,9 @@ import Foundation
 /// (comments, blank lines), so a profile can be changed and written back without losing anything.
 nonisolated struct ProfileDocument: Sendable, Equatable {
     enum Line: Sendable, Equatable {
-        case directive(name: String, arguments: [String])
+        /// `optional`: written as `setenv opt NAME …`. The core turns that into the directive NAME and
+        /// only warns if it does not know it; the import has to treat it as NAME, too.
+        case directive(name: String, arguments: [String], optional: Bool = false)
         case inline(tag: String, body: String)
         case other(String)
     }
@@ -55,6 +57,10 @@ nonisolated struct ProfileDocument: Sendable, Equatable {
             }
             // Leading "--" is accepted by OpenVPN in profiles as well.
             let directive = name.hasPrefix("--") ? String(name.dropFirst(2)) : name
+            if directive.lowercased() == "setenv", tokens.count >= 3, tokens[1] == "opt" {
+                lines.append(.directive(name: tokens[2].lowercased(), arguments: Array(tokens.dropFirst(3)), optional: true))
+                continue
+            }
             lines.append(.directive(name: directive.lowercased(), arguments: Array(tokens.dropFirst())))
         }
         if let open = block { throw .unterminatedBlock(open.tag) }
@@ -106,8 +112,8 @@ nonisolated struct ProfileDocument: Sendable, Equatable {
     func render() -> String {
         lines.map { line -> String in
             switch line {
-            case .directive(let name, let arguments):
-                ([name] + arguments.map(Self.quoted)).joined(separator: " ")
+            case .directive(let name, let arguments, let optional):
+                ((optional ? ["setenv", "opt"] : []) + [name].map(Self.quoted) + arguments.map(Self.quoted)).joined(separator: " ")
             case .inline(let tag, let body):
                 "<\(tag)>\n\(body.hasSuffix("\n") ? String(body.dropLast()) : body)\n</\(tag)>"
             case .other(let text):
@@ -126,7 +132,7 @@ nonisolated struct ProfileDocument: Sendable, Equatable {
     // MARK: - Queries
 
     func arguments(of name: String) -> [[String]] {
-        lines.compactMap { if case .directive(name, let args) = $0 { args } else { nil } }
+        lines.compactMap { if case .directive(name, let args, _) = $0 { args } else { nil } }
     }
 
     func has(_ name: String) -> Bool { !arguments(of: name).isEmpty }
@@ -134,6 +140,11 @@ nonisolated struct ProfileDocument: Sendable, Equatable {
     func inline(_ tag: String) -> String? {
         for line in lines { if case .inline(tag, let body) = line { return body } }
         return nil
+    }
+
+    /// Every block with this tag: the core joins several `<ca>` blocks and otherwise uses the last one.
+    func inlines(_ tag: String) -> [String] {
+        lines.compactMap { if case .inline(tag, let body) = $0 { body } else { nil } }
     }
 
     func hasInline(_ tag: String) -> Bool { inline(tag) != nil }
@@ -164,7 +175,33 @@ nonisolated struct ProfileDocument: Sendable, Equatable {
     // MARK: - Changes
 
     mutating func remove(_ name: String) {
-        lines.removeAll { if case .directive(name, _) = $0 { true } else { false } }
+        lines.removeAll { if case .directive(name, _, _) = $0 { true } else { false } }
+    }
+
+    private static let metaPrefix = "# OVPN_ACCESS_SERVER_"
+    /// Read by the core for display only.
+    private static let harmlessMeta: Set<String> = ["PROFILE", "FRIENDLY_NAME", "USERNAME"]
+
+    /// The core reads comments `# OVPN_ACCESS_SERVER_<name>=<value>` as directives, even inside inline
+    /// blocks. Returns the names of removed ones that OpenVPN would have obeyed (always lower case).
+    mutating func removeHiddenDirectives() -> [String] {
+        var removed: [String] = []
+        func keeps(_ line: Substring) -> Bool {
+            guard line.hasPrefix(Self.metaPrefix) else { return true }
+            let name = String(line.dropFirst(Self.metaPrefix.count).prefix { $0 != "=" })
+            if Self.harmlessMeta.contains(name) { return true }
+            if !name.hasPrefix("</"), name.contains(where: \.isLowercase) { removed.append(name) }
+            return false
+        }
+        lines = lines.compactMap { line in
+            switch line {
+            case .directive: line
+            case .other(let text): keeps(text[...]) ? line : nil
+            case .inline(let tag, let body):
+                .inline(tag: tag, body: body.split(separator: "\n", omittingEmptySubsequences: false).filter(keeps).joined(separator: "\n"))
+            }
+        }
+        return removed
     }
 
     mutating func replaceDirective(at index: Int, with replacement: [Line]) {

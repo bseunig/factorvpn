@@ -19,6 +19,8 @@ nonisolated enum TunnelError: Error, LocalizedError, CustomNSError, Equatable {
     case authenticationLockedOut
     /// Lost while "Automatisch neu verbinden" is off.
     case connectionLost
+    /// The owner logged out while "Beim Abmelden trennen" is on.
+    case loggedOut
 
     static let errorDomain = TunnelErrorCode.domain
 
@@ -37,6 +39,7 @@ nonisolated enum TunnelError: Error, LocalizedError, CustomNSError, Equatable {
         case .reauthenticationRequired: TunnelErrorCode.reauthenticationRequired
         case .authenticationLockedOut: TunnelErrorCode.authenticationLockedOut
         case .connectionLost: 13
+        case .loggedOut: 14
         }
     }
 
@@ -70,7 +73,23 @@ nonisolated enum TunnelError: Error, LocalizedError, CustomNSError, Equatable {
             String(localized: "Die Anmeldung wurde zuletzt abgelehnt. Bitte in FactorVPN neu verbinden.")
         case .connectionLost:
             String(localized: "Die Verbindung wurde unterbrochen. Automatisches Neuverbinden ist ausgeschaltet.")
+        case .loggedOut:
+            String(localized: "Die Verbindung wurde beim Abmelden getrennt.")
         }
+    }
+
+    /// For the system log: the texts of the core may name servers, addresses or parts of the profile.
+    var logText: String {
+        switch self {
+        case .profileRejected, .credentialsRejected, .connectionFailed, .networkSettingsFailed: "Fehler \(errorCode)"
+        default: errorDescription ?? "Fehler \(errorCode)"
+        }
+    }
+
+    static func logText(of error: any Error) -> String {
+        if let error = error as? TunnelError { return error.logText }
+        let error = error as NSError
+        return "\(error.domain) \(error.code)"
     }
 
     var errorUserInfo: [String: Any] {

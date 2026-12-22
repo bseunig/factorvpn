@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Acceptance of Etappe 4 (login and security) against the Docker test server, split tunnel.
 #   TestServer/run-auth-tests.sh [--activate] [--sleep] [phase ...]
-# Phases: never onConnect always lockout tokens reuse ondemand static (default: all).
+# Phases: never onConnect always lockout tokens reuse ondemand static rejected orphan (default: all).
 # Needs the Debug build in /Applications, FactorVPN not running, Scripts/xpc-probe.sh run once
 # (for the diagnostics probe), OrbStack. Stages onConnect and always ask for Touch ID or the
 # password; with --sleep you put the Mac to sleep once per stage when an alert asks for it.
@@ -17,7 +17,7 @@ while [[ ${1:-} == --* ]]; do
   shift
 done
 phases=($@)
-(( $#phases )) || phases=(never onConnect always lockout tokens reuse ondemand static)
+(( $#phases )) || phases=(never onConnect always lockout tokens reuse ondemand static rejected orphan)
 
 # The app's VPN configuration by its service ID: the name changed from "FactorVPN Test" to "FactorVPN"
 # in stage 5 and only follows when the app saves the configuration again.
@@ -359,6 +359,55 @@ phase_static() {
   no_secrets_held "Nach Static Challenge"
 }
 
+# Stage "Immer": the server rejects a renegotiation. The extension must not log in again by itself.
+phase_rejected() {
+  print "==> Abgelehnte Neuverhandlung in der Stufe Immer"
+  start_server 1
+  local since rejects_before rejects
+  since=$(date '+%Y-%m-%d %H:%M:%S')
+  ask "Gleich erscheint die Abfrage für „Mit „Entwicklung“ verbinden“: bitte mit Touch ID oder Passwort bestätigen."
+  launch connect always
+  if ! wait_state Connected 90; then
+    check "Verbinden" 1 "$(vpn_state)"; quit_app; stop_tunnel; return
+  fi
+  quit_app
+  rejects_before=$(server_count result=reject)
+  docker exec $container touch /run/factorvpn/reject
+  wait_state Disconnected 120; check "Sitzung endet nach der abgelehnten Neuverhandlung" $?
+  sleep 45   # a retry in the next code window would show up within this time
+  docker exec $container rm -f /run/factorvpn/reject
+  rejects=$(( $(server_count result=reject) - rejects_before ))
+  check "Keine zweite Anmeldung ohne Abfrage" $([[ $rejects == 1 ]]; print $?) "$rejects Ablehnung(en)"
+  [[ $(vpn_state) == Disconnected ]]; check "Tunnel bleibt getrennt" $?
+  logs_since "$since" > $out/rejected.log
+  grep -q "ein weiterer Versuch in" $out/rejected.log; rc=$?
+  check "Kein automatischer Versuch im Protokoll" $(( rc == 0 ))
+  no_secrets_held "Nach abgelehnter Neuverhandlung"
+}
+
+copy_exists() { security find-generic-password -s dev.seunig.FactorVPN.ondemand /Library/Keychains/System.keychain >/dev/null 2>&1; }
+
+# A copy left behind without On-Demand: what others can read of it, and that the next launch deletes it.
+phase_orphan() {
+  print "==> Verwaiste On-Demand-Kopie"
+  start_server 1
+  launch ondemand-copy never
+  sleep 6; quit_app
+  copy_exists; check "Kopie ohne On-Demand vorhanden" $?
+  security find-generic-password -s dev.seunig.FactorVPN.ondemand /Library/Keychains/System.keychain > $out/orphan-attributes.txt 2>&1
+  grep -q "ownerUserID" $out/orphan-attributes.txt; check "Attribute lesbar (Positivkontrolle)" $?
+  grep -qE "username|remote|authMode|$server_ip" $out/orphan-attributes.txt; rc=$?
+  check "Attribute nennen weder Benutzername noch Server" $(( rc == 0 ))
+  launch none - --env FACTORVPN_TEST_PRUNE=1
+  for _ in {1..20}; do copy_exists || break; sleep 1; done
+  copy_exists; rc=$?
+  check "App-Start löscht die verwaiste Kopie" $(( rc == 0 ))
+  quit_app
+  tokenless_start
+  [[ $(vpn_state) == Disconnected ]]; check "Danach kein Start ohne Token" $?
+  stop_tunnel
+}
+
 docker build -q -t factorvpn-testserver $root/TestServer >/dev/null || exit 2
 server_ip=${SERVER_IP:-$(ipconfig getifaddr $(route -n get default | awk '/interface:/ {print $2}'))}
 [[ -n $server_ip ]] || { print -u2 "Adresse der primären Schnittstelle nicht gefunden"; exit 2; }
@@ -374,6 +423,8 @@ for phase in $phases; do
     reuse) phase_reuse ;;
     ondemand) phase_ondemand ;;
     static) phase_static ;;
+    rejected) phase_rejected ;;
+    orphan) phase_orphan ;;
     *) print -u2 "Unbekannte Phase $phase" ;;
   esac
 done 2>&1 | tee -a $out/summary.txt

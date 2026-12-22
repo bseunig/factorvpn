@@ -37,10 +37,20 @@ nonisolated extension TunnelNetworkPlan {
         case .allTraffic:
             plan.redirectIPv4 = ipv4Address != nil
             plan.redirectIPv6 = ipv6Address != nil
+            // "Gesamter Verkehr" has to hold for a family the server does not serve, too.
+            plan.blockIPv4 = ipv4Address == nil
+            plan.blockIPv6 = blockIPv6 || ipv6Address == nil
         case .serverRoutesOnly:
             plan.redirectIPv4 = false
             plan.redirectIPv6 = false
+            plan.blockIPv6 = false
         }
         return plan
     }
+
+    /// The server redirects all IPv4 traffic but says nothing about IPv6, which then bypasses the VPN.
+    var leavesIPv6Outside: Bool { redirectIPv4 && !redirectIPv6 && !blockIPv6 }
+
+    /// All traffic goes through the VPN, but names are still resolved by the local network's DNS.
+    var leavesDNSOutside: Bool { redirectIPv4 && dnsServers.isEmpty }
 }

@@ -66,7 +66,7 @@ struct EditorView: View {
             }
             Button("Abbrechen", role: .cancel) { wantOnDemand = false }
         } message: {
-            Text("macOS startet die Verbindung dann ohne FactorVPN. Dafür werden Passwort und TOTP-Secret zusätzlich im System-Schlüsselbund abgelegt, den nur die FactorVPN-Extension lesen darf. Administratoren dieses Macs könnten sie dennoch auslesen.")
+            Text("macOS startet die Verbindung dann ohne FactorVPN, für den ganzen Mac und alle seine Benutzer. Dafür werden Passwort und TOTP-Secret zusätzlich im System-Schlüsselbund abgelegt, den nur die FactorVPN-Extension lesen darf. Administratoren dieses Macs könnten sie dennoch auslesen.")
         }
     }
 
@@ -85,10 +85,10 @@ struct EditorView: View {
                 }
             }
             Section("Anmeldung") {
-                CredentialFields(form: $form, summary: current.summary) {
+                CredentialFields(form: $form, summary: current.summary, revealStoredCode: {
                     guard let context = await model.settingsGuard.authenticate(reason: String(localized: "Den aktuellen Code anzeigen")) else { return nil }
                     return await model.totp(for: connectionID, context: context)
-                }
+                }, lockCount: model.settingsGuard.lockCount)
             }
             Section("Sicherheit") {
                 SecurityFields(form: $form, summary: current.summary)

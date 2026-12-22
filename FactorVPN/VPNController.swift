@@ -51,6 +51,8 @@ final class VPNController {
     /// Before every connection attempt: after an app update the extension is replaced first (SPEC 12.2).
     /// Also covers the repeated login of stage "Immer", which starts here and not in the app model.
     @ObservationIgnored var ensureExtension: (() async -> Bool)?
+    /// The configuration belongs to all users of this Mac; false while another one uses it.
+    @ObservationIgnored var mayUseConfiguration: (() -> Bool)?
     @ObservationIgnored let simulated: Bool
     @ObservationIgnored private var simulation: Task<Void, Never>?
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "vpn")
@@ -79,6 +81,22 @@ final class VPNController {
             configurationState = managers.isEmpty ? .missing : .installed
         } catch {
             report(error, context: "Laden")
+        }
+    }
+
+    /// Another user's app may have changed the shared configuration since it was loaded.
+    func reloadConfiguration() async {
+        guard !simulated else { return }
+        guard let manager else {
+            await load()
+            return
+        }
+        do {
+            try await manager.loadFromPreferences()
+            guard manager.protocolConfiguration != nil else { throw NEVPNError(.configurationInvalid) }
+            use(manager)
+        } catch {
+            await load()
         }
     }
 
@@ -113,9 +131,8 @@ final class VPNController {
     /// Writes changed settings into the system configuration, if there is one.
     func applyProtocolOptions(_ options: ProtocolOptions) async {
         protocolOptions = options
-        guard !simulated, let manager, let proto = manager.protocolConfiguration as? NETunnelProviderProtocol else { return }
-        guard proto.includeAllNetworks != options.includeAllNetworks || proto.excludeLocalNetworks != options.excludeLocalNetworks
-                || proto.disconnectOnSleep != options.disconnectOnSleep else { return }
+        guard !simulated, let manager, let proto = manager.protocolConfiguration as? NETunnelProviderProtocol,
+              differs(proto, from: options) else { return }
         apply(options, to: proto)
         manager.protocolConfiguration = proto
         await save(manager, context: "Einstellungen übernehmen")
@@ -123,9 +140,17 @@ final class VPNController {
 
     private func apply(_ options: ProtocolOptions, to proto: NETunnelProviderProtocol) {
         proto.includeAllNetworks = options.includeAllNetworks
-        // Only effective together with includeAllNetworks (NEVPNProtocol documentation).
+        // Without it, more specific routes of the local network (e.g. DHCP option 121, CVE-2024-3661)
+        // and sockets bound to an interface would win over the tunnel's routes.
+        proto.enforceRoutes = true
+        // Effective together with includeAllNetworks or enforceRoutes (NEVPNProtocol documentation).
         proto.excludeLocalNetworks = options.excludeLocalNetworks
         proto.disconnectOnSleep = options.disconnectOnSleep
+    }
+
+    private func differs(_ proto: NETunnelProviderProtocol, from options: ProtocolOptions) -> Bool {
+        proto.includeAllNetworks != options.includeAllNetworks || proto.excludeLocalNetworks != options.excludeLocalNetworks
+            || proto.disconnectOnSleep != options.disconnectOnSleep || !proto.enforceRoutes
     }
 
     /// The system keeps the signing requirement of the extension with the configuration. After a
@@ -188,6 +213,12 @@ final class VPNController {
             simulateConnect(id: request.connectionID)
             return
         }
+        await reloadConfiguration()
+        lastError = nil
+        if let mayUseConfiguration, !mayUseConfiguration() {
+            lastError = AppModel.otherUserText
+            return
+        }
         if manager == nil { await installConfiguration() }
         guard let manager else { return }
         guard let client = XPCClient.forEmbeddedExtension() else {
@@ -204,15 +235,15 @@ final class VPNController {
                 proto.providerConfiguration = [XPCWire.connectionIDKey: request.connectionID]
                 changed = true
             }
-            // Settings changed while another user's tunnel ran take effect now.
-            if proto.includeAllNetworks != protocolOptions.includeAllNetworks || proto.excludeLocalNetworks != protocolOptions.excludeLocalNetworks
-                || proto.disconnectOnSleep != protocolOptions.disconnectOnSleep {
+            // The configuration may still carry the settings of another user.
+            if differs(proto, from: protocolOptions) {
                 apply(protocolOptions, to: proto)
                 changed = true
             }
             if changed {
                 manager.protocolConfiguration = proto
-                await save(manager, context: "Verbindungs-ID speichern")
+                // Never connect with other protection than the settings show.
+                guard await save(manager, context: "Verbindungs-ID speichern") else { return }
             }
         }
         do {
@@ -294,6 +325,9 @@ final class VPNController {
     /// The connection of the running tunnel as far as this app knows.
     private(set) var activeConnectionID: String?
 
+    /// Unit tests: On-Demand copies cannot be deleted.
+    @ObservationIgnored var simulatesUnreachableExtension = false
+
     func simulateMissingConfiguration() {
         guard simulated else { return }
         hasConfiguration = false
@@ -342,6 +376,7 @@ final class VPNController {
         if manager == nil { await installConfiguration() }
         guard let manager, let proto = manager.protocolConfiguration as? NETunnelProviderProtocol else { return false }
         proto.providerConfiguration = [XPCWire.connectionIDKey: id]
+        apply(protocolOptions, to: proto)
         manager.protocolConfiguration = proto
         manager.onDemandRules = Self.rules(for: settings)
         manager.isOnDemandEnabled = true
@@ -392,22 +427,46 @@ final class VPNController {
         }
     }
 
-    func disableOnDemand(connectionID id: String) async {
+    /// False if the copy could not be deleted: with it, anyone can connect without authentication, so
+    /// callers must not raise the stage then. On-Demand stays on in that case unless `evenIfCopyRemains`.
+    func disableOnDemand(connectionID id: String, evenIfCopyRemains: Bool = false) async -> Bool {
+        let deleted = await deleteOnDemandCopy(connectionID: id)
+        guard deleted || evenIfCopyRemains else { return false }
         if simulated {
             onDemandEnabled = false
-            return
+            return deleted
         }
+        await reloadConfiguration()
         // The configuration is shared by all users; only the connection it names is switched off.
         if let manager, manager.isOnDemandEnabled, configuredConnectionID == nil || configuredConnectionID == id {
             manager.isOnDemandEnabled = false
             manager.onDemandRules = nil
-            await save(manager, context: "On-Demand ausschalten")
+            guard await save(manager, context: "On-Demand ausschalten") else { return false }
+            logger.notice("On-Demand ausgeschaltet")
         }
+        return deleted
+    }
+
+    private func deleteOnDemandCopy(connectionID id: String) async -> Bool {
+        if simulated { return !simulatesUnreachableExtension }
         do {
-            _ = try await XPCClient.forEmbeddedExtension()?.send(.deleteOnDemandCopy(connectionID: id))
-            logger.notice("On-Demand ausgeschaltet, Kopie gelöscht")
+            guard case .ok? = try await XPCClient.forEmbeddedExtension()?.send(.deleteOnDemandCopy(connectionID: id)) else {
+                throw XPCClientError.unexpectedResponse
+            }
+            logger.notice("On-Demand-Kopie gelöscht")
+            return true
         } catch {
             report(error, context: "On-Demand-Kopie löschen")
+            return false
+        }
+    }
+
+    func pruneOnDemandCopies(keeping id: String?) async {
+        guard !simulated else { return }
+        do {
+            _ = try await XPCClient.forEmbeddedExtension()?.send(.pruneOnDemandCopies(keeping: id))
+        } catch {
+            report(error, context: "Verwaiste On-Demand-Kopien löschen")
         }
     }
 
@@ -459,11 +518,6 @@ final class VPNController {
         onDemandEnabled = manager?.isOnDemandEnabled ?? false
         configuredConnectionID = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?
             .providerConfiguration?[XPCWire.connectionIDKey] as? String
-        if let proto = manager?.protocolConfiguration {
-            protocolOptions = ProtocolOptions(includeAllNetworks: proto.includeAllNetworks,
-                                              excludeLocalNetworks: proto.excludeLocalNetworks,
-                                              disconnectOnSleep: proto.disconnectOnSleep)
-        }
         status = manager?.connection.status ?? .invalid
         if let statusObserver { NotificationCenter.default.removeObserver(statusObserver) }
         guard let connection = manager?.connection else { return }
@@ -490,8 +544,9 @@ final class VPNController {
             } catch {
                 lastError = error.localizedDescription
                 onEvent?(error.localizedDescription, true)
-                logger.error("Tunnel beendet: \(error.localizedDescription, privacy: .public)")
                 let nsError = error as NSError
+                // The text may carry messages of the core with server names or parts of the profile.
+                logger.error("Tunnel beendet: \(nsError.domain, privacy: .public) \(nsError.code, privacy: .public) \(error.localizedDescription, privacy: .private)")
                 if nsError.domain == TunnelErrorCode.domain, nsError.code == TunnelErrorCode.reauthenticationRequired {
                     reauthenticate()
                 }
@@ -546,7 +601,8 @@ final class VPNController {
         } else {
             message = error.localizedDescription
         }
-        logger.error("VPN \(context, privacy: .public): \(message, privacy: .public)")
+        let nsError = error as NSError
+        logger.error("VPN \(context, privacy: .public): \(nsError.domain, privacy: .public) \(nsError.code, privacy: .public) \(message, privacy: .private)")
         lastError = message
         onEvent?(message, true)
     }

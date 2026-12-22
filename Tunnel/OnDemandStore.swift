@@ -9,7 +9,7 @@ nonisolated enum OnDemandStore {
     private static let service = "dev.seunig.FactorVPN.ondemand"
     private static let logger = Logger(subsystem: Identifiers.logSubsystem, category: "ondemand")
 
-    struct Record: Codable, Sendable {
+    struct Record: Sendable {
         var request: SessionRequest
         var ownerUserID: uid_t
     }
@@ -43,7 +43,8 @@ nonisolated enum OnDemandStore {
         var access: SecAccess?
         status = SecAccessCreate("FactorVPN On-Demand" as CFString, [trusted] as CFArray, &access)
         guard status == errSecSuccess, let access else { throw .accessCreation(status) }
-        guard let record = try? JSONEncoder().encode(Record(request: request, ownerUserID: ownerUserID)) else { throw .corrupt }
+        guard let attribute = try? OnDemandRecord.attribute(ownerUserID: ownerUserID),
+              let content = try? OnDemandRecord.encode(request, payload: payload) else { throw .corrupt }
 
         let keychain = try systemKeychain()
         try delete(request.connectionID)
@@ -51,15 +52,25 @@ nonisolated enum OnDemandStore {
         query[kSecUseKeychain as String] = keychain
         query[kSecAttrAccess as String] = access
         query[kSecAttrLabel as String] = "FactorVPN On-Demand"
-        query[kSecAttrGeneric as String] = record
-        query[kSecValueData as String] = payload
-        status = SecItemAdd(query as CFDictionary, nil)
+        query[kSecAttrGeneric as String] = attribute
+        defer { content.wipe() }
+        status = content.withNoCopyData {
+            query[kSecValueData as String] = $0
+            defer { query[kSecValueData as String] = nil }
+            return SecItemAdd(query as CFDictionary, nil)
+        }
         guard status == errSecSuccess else { throw .keychain(status) }
         logger.notice("On-Demand-Kopie gespeichert")
     }
 
-    /// The record without secrets; reading attributes needs no ACL decision.
-    static func record(_ connectionID: String) throws(StoreError) -> Record? {
+    /// Owner of a copy, nil if there is none; reading attributes needs no ACL decision.
+    static func owner(_ connectionID: String) throws(StoreError) -> uid_t? {
+        guard let attribute = try attribute(connectionID) else { return nil }
+        guard let owner = OnDemandRecord.owner(inAttribute: attribute) else { throw .corrupt }
+        return owner
+    }
+
+    private static func attribute(_ connectionID: String) throws(StoreError) -> Data? {
         var query = baseQuery(connectionID)
         query[kSecMatchSearchList as String] = [try systemKeychain()]
         query[kSecReturnAttributes as String] = true
@@ -67,9 +78,8 @@ nonisolated enum OnDemandStore {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else { throw .keychain(status) }
-        guard let attributes = result as? [String: Any], let data = attributes[kSecAttrGeneric as String] as? Data,
-              let record = try? JSONDecoder().decode(Record.self, from: data) else { throw .corrupt }
-        return record
+        guard let attributes = result as? [String: Any], let data = attributes[kSecAttrGeneric as String] as? Data else { throw .corrupt }
+        return data
     }
 
     /// Copies of every user, without secrets. An unreadable record still counts as someone's copy.
@@ -88,8 +98,7 @@ nonisolated enum OnDemandStore {
         guard status == errSecSuccess, let items = result as? [[String: Any]] else { throw .keychain(status) }
         return items.compactMap { item in
             guard let id = item[kSecAttrAccount as String] as? String else { return nil }
-            let record = (item[kSecAttrGeneric as String] as? Data).flatMap { try? JSONDecoder().decode(Record.self, from: $0) }
-            return (id, record?.ownerUserID)
+            return (id, (item[kSecAttrGeneric as String] as? Data).flatMap(OnDemandRecord.owner))
         }
     }
 
@@ -98,16 +107,48 @@ nonisolated enum OnDemandStore {
     }
 
     static func load(_ connectionID: String) throws(StoreError) -> (Record, SessionSecrets)? {
-        guard let record = try record(connectionID) else { return nil }
+        try read(connectionID) { record, payload throws(StoreError) in
+            guard let fields = try? SecretPayload.decode(payload) else { throw .corrupt }
+            return (record, SessionSecrets(fields))
+        }
+    }
+
+    /// `body` gets the secrets in the buffer the keychain returned, which is overwritten afterwards.
+    private static func read<R>(_ connectionID: String, _ body: (Record, Data) throws(StoreError) -> R) throws(StoreError) -> R? {
+        guard let attribute = try attribute(connectionID) else { return nil }
+        guard let owner = OnDemandRecord.owner(inAttribute: attribute) else { throw .corrupt }
         var query = baseQuery(connectionID)
         query[kSecMatchSearchList as String] = [try systemKeychain()]
         query[kSecReturnData as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data else { throw .keychain(status) }
-        guard let fields = try? SecretPayload.decode(data) else { throw .corrupt }
-        return (record, SessionSecrets(fields))
+        guard status == errSecSuccess, let result, CFGetTypeID(result) == CFDataGetTypeID() else { throw .keychain(status) }
+        let content = unsafeDowncast(result, to: CFData.self)
+        let length = CFDataGetLength(content)
+        guard length > 0, let bytes = UnsafeMutableRawPointer(mutating: CFDataGetBytePtr(content)) else { throw .corrupt }
+        // The keychain hands over a copy of its own that nobody else uses.
+        // Security.framework may leave decrypted buffers of its own in freed memory; there is no API to clear those.
+        defer { memset_s(bytes, length, 0, length) }
+        let data = Data(bytesNoCopy: bytes, count: length, deallocator: .custom { _, _ in _ = content })
+        guard let (request, payload) = OnDemandRecord.decode(data, attribute: attribute) else { throw .corrupt }
+        return try body(Record(request: request, ownerUserID: owner), payload)
+    }
+
+    /// Rewrites copies of version 1.0, whose attributes show user name and server to everyone.
+    static func migrateLegacyCopies() {
+        for copy in (try? allCopies()) ?? [] {
+            do throws(StoreError) {
+                guard let attribute = try attribute(copy.connectionID), OnDemandRecord.isLegacy(attribute: attribute) else { continue }
+                let done: Void? = try read(copy.connectionID) { record, payload throws(StoreError) in
+                    try save(record.request, payload: payload, ownerUserID: record.ownerUserID)
+                }
+                guard done != nil else { continue }
+                logger.notice("On-Demand-Kopie in das neue Format überführt")
+            } catch {
+                logger.error("On-Demand-Kopie nicht überführt: \(String(describing: error), privacy: .public)")
+            }
+        }
     }
 
     static func delete(_ connectionID: String) throws(StoreError) {

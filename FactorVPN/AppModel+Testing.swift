@@ -46,8 +46,9 @@ extension AppModel {
             logger.notice("Testverbindung aus der Startumgebung")
             let authMode = env["FACTORVPN_TEST_AUTH"].flatMap(AuthMode.init(rawValue:)) ?? .passwordCode
             let policy = env["FACTORVPN_TEST_POLICY"].flatMap(CredentialPolicy.init(rawValue:)) ?? .never
-            let settings = ConnectionSettings(name: Self.debugConnectionName, username: env["FACTORVPN_TEST_USERNAME"] ?? "",
+            var settings = ConnectionSettings(name: Self.debugConnectionName, username: env["FACTORVPN_TEST_USERNAME"] ?? "",
                                               authMode: authMode, policy: policy)
+            settings.routing = env["FACTORVPN_TEST_ROUTING"].flatMap(RoutingMode.init(rawValue:)) ?? .serverDefault
             var fields: [SecretPayload.Field: Data] = [.profile: Data(profile.utf8)]
             if authMode.usesPassword { fields[.password] = Data((env["FACTORVPN_TEST_PASSWORD"] ?? "").utf8) }
             if authMode.usesTOTP { fields[.totpSecret] = Data((env["FACTORVPN_TEST_TOTP_SECRET"] ?? "").utf8) }
@@ -63,7 +64,7 @@ extension AppModel {
                 if previous?.policy == .never, policy == .never, vpn.onDemandEnabled {
                     _ = await vpn.enableOnDemand(connectionID: id)
                 } else {
-                    await vpn.disableOnDemand(connectionID: id)
+                    _ = await vpn.disableOnDemand(connectionID: id)
                 }
             }
         }

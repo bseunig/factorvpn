@@ -17,7 +17,8 @@ final class ClipboardCode {
     }
 
     func copy(_ code: String) {
-        pasteboard.clearContents()
+        // Not to the user's other devices (Universal Clipboard).
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
         pasteboard.setString(code, forType: .string)
         pasteboard.setData(Data(), forType: Self.concealed)
         pasteboard.setData(Data(), forType: Self.transient)
@@ -29,6 +30,12 @@ final class ClipboardCode {
             guard !Task.isCancelled else { return }
             self?.clearIfUnchanged(count)
         }
+    }
+
+    /// Before quitting, since nobody would clear the code afterwards.
+    func clearNow() {
+        clearTask?.cancel()
+        if let lastChangeCount { clearIfUnchanged(lastChangeCount) }
     }
 
     func clearIfUnchanged(_ count: Int) {

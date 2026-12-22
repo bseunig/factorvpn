@@ -290,6 +290,56 @@ struct ProfileValidatorTests {
     }
 }
 
+/// Directives the core obeys although they do not look like directives.
+struct HiddenDirectiveTests {
+    private let base = "client\ndev tun\nremote sichtbar.example 1194\nremote-cert-tls server\n"
+
+    @Test func setenvOptCountsAsTheDirective() throws {
+        let document = try ProfileDocument.parse("setenv opt remote versteckt.example 443 tcp\n" + base + "setenv opt cipher BF-CBC\nsetenv opt auth none\n")
+        #expect(document.remotes.map(\.host) == ["versteckt.example", "sichtbar.example"])
+        let findings = ProfileValidator.check(document)
+        #expect(findings.contains { $0.severity == .rejected && $0.message.contains("BF-CBC") })
+        #expect(findings.contains { $0.severity == .rejected && $0.message.contains("auth none") })
+        // Written back as before, so unknown options still only warn.
+        #expect(document.render().hasPrefix("setenv opt remote versteckt.example 443 tcp\n"))
+        #expect(try ProfileDocument.parse(document.render()) == document)
+    }
+
+    @Test func plainSetenvStaysASetting() throws {
+        let document = try ProfileDocument.parse(base + "setenv UV_ID 1\nsetenv opt\nsetenv FORWARD_COMPATIBLE 1\n")
+        #expect(document.arguments(of: "setenv") == [["UV_ID", "1"], ["opt"], ["FORWARD_COMPATIBLE", "1"]])
+    }
+
+    @Test func setenvOptUpIsRemoved() throws {
+        let result = ProfileImporter.prepare(try ProfileDocument.parse(base + "setenv opt up /tmp/x.sh\n")) { _ in nil }
+        #expect(!result.document.has("up") && !result.document.render().contains("x.sh"))
+    }
+
+    @Test func hiddenCommentDirectivesAreRemoved() throws {
+        let text = base + "# OVPN_ACCESS_SERVER_PROFILE=test@vpn\n# OVPN_ACCESS_SERVER_remote=versteckt.example 1194\n"
+            + "# OVPN_ACCESS_SERVER_WSHOST=a:443\n# gewöhnlicher Kommentar\n"
+            + "# OVPN_ACCESS_SERVER_<ca>\n# X\n# OVPN_ACCESS_SERVER_</ca>\n"
+            + "<ca>\n# OVPN_ACCESS_SERVER_cipher=none\nX\n</ca>\n"
+        let result = ProfileImporter.prepare(try ProfileDocument.parse(text)) { _ in nil }
+        let rendered = result.document.render()
+        #expect(!rendered.contains("versteckt") && !rendered.contains("cipher") && !rendered.contains("WSHOST") && !rendered.contains("SERVER_<ca>"))
+        #expect(rendered.contains("OVPN_ACCESS_SERVER_PROFILE=test@vpn") && rendered.contains("# gewöhnlicher Kommentar"))
+        #expect(result.document.inlines("ca") == ["X"])
+        #expect(result.findings.contains { $0.severity == .warning && $0.message.contains("<ca>, cipher, remote") })
+    }
+
+    @Test func previewShowsTheServersInTheOrderOfTheCore() throws {
+        let text = "setenv opt remote versteckt.example 1194\n" + base + "auth-user-pass\n# OVPN_ACCESS_SERVER_remote=dritter.example\n<ca>\nX\n</ca>\n"
+        let document = ProfileImporter.prepare(try ProfileDocument.parse(text)) { _ in nil }.document
+        #expect(document.remotes.first?.host == "versteckt.example" && document.remotes.count == 2)
+    }
+
+    @Test func everyCABlockIsInspected() throws {
+        let document = try ProfileDocument.parse(base + "<ca>\nA\n</ca>\n<ca>\nB\n</ca>\n")
+        #expect(document.inlines("ca") == ["A", "B"])
+    }
+}
+
 // MARK: - Core log, routing, settings
 
 struct CoreLogParserTests {

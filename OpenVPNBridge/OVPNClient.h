@@ -137,10 +137,9 @@ NS_SWIFT_SENDABLE
 - (nullable OVPNStatus *)provideUsername:(NSString *)username password:(NSString *)password;
 /// The provider is asked for a fresh password on every handshake.
 - (nullable OVPNStatus *)provideUsername:(NSString *)username passwordProvider:(OVPNPasswordProvider)provider;
-- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordData:(NSData *)password;
 - (nullable OVPNStatus *)provideUsername:(NSString *)username passwordDataProvider:(OVPNPasswordDataProvider)provider;
-/// Static challenge: a fixed password and an answer computed for every handshake (e.g. a TOTP code).
-- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordData:(NSData *)password
+/// Static challenge: password and answer computed for every handshake (e.g. a TOTP code).
+- (nullable OVPNStatus *)provideUsername:(NSString *)username passwordDataProvider:(OVPNPasswordDataProvider)provider
                     responseDataProvider:(OVPNPasswordDataProvider)responseProvider;
 - (OVPNStatus *)connect;
 - (void)stop;

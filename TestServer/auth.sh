@@ -12,6 +12,12 @@ pass=$(sed -n 2p "$1")
 [ "$user" = "$USER_NAME" ] || { log result=reject reason=user; exit 1; }
 [ ${#pass} -gt 6 ] || { log result=reject reason=format; exit 1; }
 
+if [ "$ORDER" = password-only ]; then
+  [ "$pass" = "$BASE_PASSWORD" ] || { log result=reject reason=password; exit 1; }
+  log result=ok kind=password order=$ORDER
+  exit 0
+fi
+
 if [ "$ORDER" = static-challenge ]; then
   # Static challenge: "SCRV1:<base64 password>:<base64 response>"; the response is the code.
   case $pass in SCRV1:*:*) ;; *) log result=reject reason=format; exit 1 ;; esac
@@ -24,6 +30,9 @@ else
   rest=${pass%??????}; code=${pass#"$rest"}; base=$rest
 fi
 [ "$base" = "$BASE_PASSWORD" ] || { log result=reject reason=password; exit 1; }
+
+# Set by the tests to reject renegotiations of a running session.
+[ -e /run/factorvpn/reject ] && { log result=reject reason=forced; exit 1; }
 
 now=$(date +%s)
 counter=$((now / 30 - 1))

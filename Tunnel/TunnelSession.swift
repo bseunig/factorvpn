@@ -41,6 +41,8 @@ nonisolated final class TunnelSession: Sendable {
         var failedAttempts = 0
         var tls = CoreLogParser.TLSDetails()
         var dataCipher: String?
+        /// As last applied; decides which packets are dropped.
+        var plan: TunnelNetworkPlan?
         var startContinuation: CheckedContinuation<Void, any Error>?
         var timers: [DispatchSourceTimer] = []
     }
@@ -99,7 +101,13 @@ nonisolated final class TunnelSession: Sendable {
     }
 
     func receive(_ packets: [Data]) {
-        state.withLock { $0.client }?.receivePackets(packets)
+        let (client, plan) = state.withLock { ($0.client, $0.plan) }
+        guard let client else { return }
+        guard let plan, plan.blockIPv4 || plan.blockIPv6 else {
+            client.receivePackets(packets)
+            return
+        }
+        client.receivePackets(packets.filter { !plan.dropsPacket($0) })
     }
 
     /// Wake or a changed network: build the connection anew (SPEC 9).
@@ -200,13 +208,14 @@ nonisolated final class TunnelSession: Sendable {
         let routing = request.routing
         client.setSettingsHandler({ settings, completion in
             let plan = TunnelNetworkPlan(settings).applying(routing)
+            box.session?.willApply(plan)
             Task {
                 do {
                     try await applySettings(plan)
                     sessionLogger.notice("Netzwerkeinstellungen gesetzt")
                     completion(nil)
                 } catch {
-                    sessionLogger.error("Netzwerkeinstellungen abgelehnt: \(String(describing: error), privacy: .public)")
+                    sessionLogger.error("Netzwerkeinstellungen abgelehnt: \((error as NSError).code, privacy: .public) \(String(describing: error), privacy: .private)")
                     completion(error.localizedDescription)
                 }
             }
@@ -247,7 +256,11 @@ nonisolated final class TunnelSession: Sendable {
         case .certificateOnly:
             return
         case .passwordOnly:
-            result = secrets.password.withNoCopyData { client.provideUsername(request.username, passwordData: $0 as Data) }
+            // Asked for at each handshake: as a plain string the core would keep its own copy.
+            let password = secrets.password
+            result = client.provideUsername(request.username, passwordDataProvider: {
+                CredentialJoin.combine(password: password, code: "", codeFirst: false)
+            })
         case .passwordCode, .codePassword:
             guard let totp else { throw .missingTOTPSecret }
             let password = secrets.password
@@ -260,11 +273,12 @@ nonisolated final class TunnelSession: Sendable {
         case .staticChallenge:
             guard let totp else { throw .missingTOTPSecret }
             // The answer is computed at each handshake, like the code above.
-            result = secrets.password.withNoCopyData { password in
-                client.provideUsername(request.username, passwordData: password as Data, responseDataProvider: {
-                    NSMutableData(data: Data(totp.code().utf8))
-                })
-            }
+            let password = secrets.password
+            result = client.provideUsername(request.username, passwordDataProvider: {
+                CredentialJoin.combine(password: password, code: "", codeFirst: false)
+            }, responseDataProvider: {
+                NSMutableData(data: Data(totp.code().utf8))
+            })
         }
         if let result { throw .credentialsRejected(result.message.isEmpty ? result.status : result.message) }
     }
@@ -339,10 +353,18 @@ nonisolated final class TunnelSession: Sendable {
             // Each attempt gets its own limit; the old timer must not stop the retry.
             cancelTimers(&s)
             if s.stopping { return .finish(nil) }
-            if s.attemptAuthFailed, let totp, !s.authRetryUsed, s.lastError != .reauthenticationRequired {
-                s.authRetryUsed = true
-                // Some servers reject a code that was already used; wait for the next window (SPEC 4.4).
-                return .retryAuth(Double(totp.remainingSeconds()) + 1)
+            if s.attemptAuthFailed, s.lastError != .reauthenticationRequired {
+                switch RejectedLogin.next(afterConnection: s.everConnected, usesTOTP: totp != nil, alreadyRetried: s.authRetryUsed,
+                                          policy: request.policy, reconnectAutomatically: request.reconnectAutomatically) {
+                case .retry:
+                    s.authRetryUsed = true
+                    // Some servers reject a code that was already used; wait for the next window (SPEC 4.4).
+                    return .retryAuth(Double(totp?.remainingSeconds() ?? 0) + 1)
+                case .reauthenticate:
+                    s.lastError = .reauthenticationRequired
+                case .endSession:
+                    break
+                }
             }
             if s.lastError == nil, status.isError {
                 s.lastError = .connectionFailed(status.message.isEmpty ? status.status : status.message)
@@ -431,6 +453,21 @@ nonisolated final class TunnelSession: Sendable {
         client?.stop()
     }
 
+    /// Set before the routes exist, so no packet of a blocked family reaches the server. What still
+    /// goes past the VPN is said once per change.
+    fileprivate func willApply(_ plan: TunnelNetworkPlan) {
+        let previous = state.withLock { s in
+            defer { s.plan = plan }
+            return s.plan
+        }
+        if plan.leavesIPv6Outside, previous?.leavesIPv6Outside != true {
+            record(String(localized: "Der Server leitet nur IPv4 durch das VPN; IPv6 läuft daran vorbei. „Gesamter Verkehr durch das VPN“ im Editor verhindert das."))
+        }
+        if plan.leavesDNSOutside, previous?.leavesDNSOutside != true {
+            record(String(localized: "Der Server nennt keinen DNS-Server; Namen löst weiter das lokale Netz auf."))
+        }
+    }
+
     private func record(_ message: String, isError: Bool = false) {
         TunnelRegistry.shared.log(message, owner: ownerUserID, isError: isError)
     }
@@ -504,6 +541,7 @@ nonisolated extension TunnelNetworkPlan {
         if s.ipv6PrefixLength >= 0 { ipv6PrefixLength = s.ipv6PrefixLength }
         redirectIPv4 = s.redirectIPv4
         redirectIPv6 = s.redirectIPv6
+        blockIPv6 = s.blockIPv6
         includedIPv4Routes = routes(s.includedIPv4Routes)
         excludedIPv4Routes = routes(s.excludedIPv4Routes)
         includedIPv6Routes = routes(s.includedIPv6Routes)

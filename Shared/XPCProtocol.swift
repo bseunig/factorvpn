@@ -11,7 +11,7 @@ nonisolated protocol TunnelXPCProtocol {
 
 nonisolated enum XPCWire {
     /// Raised whenever request or response shapes change. App and extension must match.
-    static let protocolVersion = 5
+    static let protocolVersion = 6
     static let maxMessageSize = 64 * 1024
     /// Profiles embed certificates and keys; 256 KiB leaves room without inviting abuse.
     static let maxSecretsSize = SecretPayload.maxSize
@@ -31,6 +31,9 @@ nonisolated enum XPCRequest: Codable, Sendable, Equatable {
     case saveOnDemandCopy(SessionRequest)
     case deleteOnDemandCopy(connectionID: String)
     case onDemandCopyExists(connectionID: String)
+    /// Deletes every copy of the caller except `keeping`: copies left behind when a deletion failed
+    /// must not outlive the stage or the connection they were made for.
+    case pruneOnDemandCopies(keeping: String?)
     /// Before the extension is removed (SPEC 5.4): deletes every On-Demand copy. While other users
     /// have a session or a copy, only an administrator may do that.
     case prepareRemoval
@@ -93,6 +96,8 @@ nonisolated struct SessionRequest: Codable, Sendable, Equatable {
     var reconnectAutomatically = true
     /// Also keeps the core's own lines in the session log.
     var verboseLog = false
+    /// The extension ends the tunnel at logout even if the app is not running (SPEC 8.6).
+    var disconnectOnLogout = true
 
     var usesTOTP: Bool { authMode.usesTOTP }
 
@@ -108,7 +113,7 @@ nonisolated struct SessionRequest: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case connectionID, username, authMode, totp, policy, allowCompatibilityCiphers, remote, forcedProtocol,
-             routing, connectTimeout, reconnectAutomatically, verboseLog
+             routing, connectTimeout, reconnectAutomatically, verboseLog, disconnectOnLogout
     }
 
     /// Fields added later are optional, so an On-Demand copy written by an older build still loads.
@@ -126,6 +131,7 @@ nonisolated struct SessionRequest: Codable, Sendable, Equatable {
         connectTimeout = try c.decodeIfPresent(Int.self, forKey: .connectTimeout) ?? 30
         reconnectAutomatically = try c.decodeIfPresent(Bool.self, forKey: .reconnectAutomatically) ?? true
         verboseLog = try c.decodeIfPresent(Bool.self, forKey: .verboseLog) ?? false
+        disconnectOnLogout = try c.decodeIfPresent(Bool.self, forKey: .disconnectOnLogout) ?? true
     }
 }
 

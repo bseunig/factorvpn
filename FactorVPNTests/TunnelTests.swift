@@ -34,6 +34,8 @@ struct TunnelNetworkPlanTests {
         let ipv4 = try #require(settings.ipv4Settings)
         let included = (ipv4.includedRoutes ?? []).map { "\($0.destinationAddress)/\($0.destinationSubnetMask)" }
         #expect(included.contains("0.0.0.0/0.0.0.0"))
+        // The default route alone is not enforced (enforceRoutes).
+        #expect(included.contains("0.0.0.0/128.0.0.0") && included.contains("128.0.0.0/128.0.0.0"))
         let excluded = (ipv4.excludedRoutes ?? []).map { "\($0.destinationAddress)/\($0.destinationSubnetMask)" }
         #expect(excluded == ["192.168.1.0/255.255.255.0"])
         #expect(settings.dnsSettings?.matchDomains == [""])
@@ -49,7 +51,47 @@ struct TunnelNetworkPlanTests {
         #expect(ipv6.addresses == ["fd00:8::1000"])
         #expect(ipv6.networkPrefixLengths == [64])
         let routes = (ipv6.includedRoutes ?? []).map { "\($0.destinationAddress)/\($0.destinationNetworkPrefixLength)" }
-        #expect(routes == ["fd00:9::/48", "fd00:8::/64", "::/0"])
+        #expect(routes == ["fd00:9::/48", "fd00:8::/64", "::/0", "::/1", "8000::/1"])
+    }
+
+    @Test func allTrafficBlocksFamilyTheServerDoesNotServe() throws {
+        let applied = plan().applying(.allTraffic)
+        #expect(applied.redirectIPv4 && !applied.redirectIPv6 && applied.blockIPv6 && !applied.blockIPv4)
+        let settings = applied.makeSettings()
+        let ipv6 = try #require(settings.ipv6Settings)
+        #expect(ipv6.addresses == [TunnelNetworkPlan.blockedIPv6Source])
+        #expect((ipv6.includedRoutes ?? []).map { "\($0.destinationAddress)/\($0.destinationNetworkPrefixLength)" } == ["::/0", "::/1", "8000::/1"])
+        #expect((ipv6.excludedRoutes ?? []).isEmpty)
+        #expect(settings.ipv4Settings?.addresses == ["10.8.0.2"])
+        #expect(applied.dropsPacket(Data([0x60, 0])) && !applied.dropsPacket(Data([0x45, 0])) && !applied.dropsPacket(Data()))
+
+        var onlyIPv6 = TunnelNetworkPlan(remoteAddress: "2001:db8::1")
+        onlyIPv6.ipv6Address = "fd00:8::1000"
+        let other = onlyIPv6.applying(.allTraffic)
+        #expect(other.blockIPv4 && !other.blockIPv6 && other.redirectIPv6)
+        #expect(other.makeSettings().ipv4Settings?.includedRoutes?.count == 3)
+    }
+
+    @Test func pushedBlockIPv6IsHonored() throws {
+        var plan = plan()
+        plan.ipv6Address = "fd00:8::1000"
+        plan.includedIPv6Routes = [.init(address: "fd00:9::", prefixLength: 48)]
+        plan.blockIPv6 = true
+        for routing in [RoutingMode.serverDefault, .allTraffic] {
+            let ipv6 = try #require(plan.applying(routing).makeSettings().ipv6Settings)
+            #expect((ipv6.includedRoutes ?? []).map(\.destinationAddress) == ["::", "::", "8000::"])
+        }
+        #expect(!plan.applying(.serverRoutesOnly).blockIPv6)
+    }
+
+    @Test func reportsWhatTheServerLeavesOutside() {
+        var plan = plan()
+        #expect(!plan.leavesIPv6Outside && !plan.leavesDNSOutside)
+        plan.redirectIPv4 = true
+        #expect(plan.leavesIPv6Outside && !plan.leavesDNSOutside)
+        #expect(!plan.applying(.allTraffic).leavesIPv6Outside)
+        plan.dnsServers = []
+        #expect(plan.leavesDNSOutside)
     }
 
     @Test func mtuSearchDomainsAndNoDNS() {
@@ -70,6 +112,43 @@ struct TunnelNetworkPlanTests {
         #expect(TunnelNetworkPlan.ipv4Network("10.8.3.77", prefixLength: 22) == "10.8.0.0")
         #expect(TunnelNetworkPlan.ipv4Network("not-an-ip", prefixLength: 24) == nil)
         #expect(TunnelNetworkPlan.ipv6Network("fd00:8:0:1::5", prefixLength: 56) == "fd00:8::")
+    }
+}
+
+struct OnDemandRecordTests {
+    private var request: SessionRequest {
+        var request = SessionRequest(connectionID: "c", username: "geheimer-name", authMode: .passwordOnly, policy: .never)
+        request.remote = RemoteChoice(host: "vpn.example.net", port: "1194", proto: "udp")
+        return request
+    }
+
+    private struct Legacy: Encodable {
+        var request: SessionRequest
+        var ownerUserID: uid_t
+    }
+
+    @Test func attributeShowsOnlyTheOwner() throws {
+        let attribute = try OnDemandRecord.attribute(ownerUserID: 501)
+        #expect(String(decoding: attribute, as: UTF8.self) == "{\"ownerUserID\":501}")
+        #expect(OnDemandRecord.owner(inAttribute: attribute) == 501 && !OnDemandRecord.isLegacy(attribute: attribute))
+        let payload = SecretPayload.encode([.password: Data("p".utf8)])
+        let decoded = try #require(OnDemandRecord.decode(OnDemandRecord.encode(request, payload: payload).withUnsafeBytes { Data($0) }, attribute: attribute))
+        #expect(decoded.request == request && decoded.payload == payload)
+    }
+
+    @Test func copiesOfVersion10StillLoad() throws {
+        let attribute = try JSONEncoder().encode(Legacy(request: request, ownerUserID: 502))
+        let payload = SecretPayload.encode([.password: Data("p".utf8)])
+        #expect(OnDemandRecord.isLegacy(attribute: attribute) && OnDemandRecord.owner(inAttribute: attribute) == 502)
+        let decoded = try #require(OnDemandRecord.decode(payload, attribute: attribute))
+        #expect(decoded.request == request && decoded.payload == payload)
+    }
+
+    @Test func rejectsBrokenContent() throws {
+        let attribute = try OnDemandRecord.attribute(ownerUserID: 501)
+        for content in [Data(), Data("FVD1".utf8), Data("FVD1".utf8) + Data([0, 0, 0, 9, 1]), Data("FVD1".utf8) + Data([0xff, 0xff, 0xff, 0xff])] {
+            #expect(OnDemandRecord.decode(content, attribute: attribute) == nil)
+        }
     }
 }
 
@@ -142,5 +221,39 @@ struct SessionStoreTests {
         status.server = "vpn.example"
         let redacted = status.redacted
         #expect(redacted.state == .connected && redacted.vpnIPv4 == nil && redacted.server == nil && !redacted.ownedByCaller)
+    }
+}
+
+/// Values as macOS 27.3 delivers them for `State:/Users/ConsoleUser`.
+struct ConsoleSessionsTests {
+    private func session(_ user: Int, done: Bool = true, console: Bool = true, leaving: Bool? = nil) -> [String: Any] {
+        var value: [String: Any] = ["kCGSSessionUserIDKey": user, "kCGSessionLoginDoneKey": done, "kCGSSessionOnConsoleKey": console]
+        if let leaving { value["kCGSSessionIsLoggingOutKey"] = leaving }
+        return value
+    }
+
+    @Test func loggedInUser() {
+        let sessions = ConsoleSessions(["UID": 501, "SessionInfo": [session(501)]])
+        #expect(sessions.hasLogin(of: 501) && !sessions.hasLogin(of: 502))
+    }
+
+    @Test func loginWindowAfterLogout() {
+        let sessions = ConsoleSessions(["UID": 0, "SessionInfo": [session(0, done: false, console: false), session(501, leaving: true)]])
+        #expect(!sessions.hasLogin(of: 501))
+    }
+
+    @Test func fastUserSwitchingKeepsTheLogin() {
+        let switched = ConsoleSessions(["UID": 502, "SessionInfo": [session(502), session(501, console: false)]])
+        #expect(switched.hasLogin(of: 501))
+        let atLoginWindow = ConsoleSessions(["UID": 0, "SessionInfo": [session(0, done: false), session(501, console: false)]])
+        #expect(atLoginWindow.hasLogin(of: 501))
+    }
+
+    @Test func logoutInProgressIsNotYetALogout() {
+        #expect(ConsoleSessions(["UID": 501, "SessionInfo": [session(501, leaving: true)]]).hasLogin(of: 501))
+    }
+
+    @Test func missingValueMeansNoLogin() {
+        #expect(!ConsoleSessions([:]).hasLogin(of: 501))
     }
 }

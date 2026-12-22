@@ -85,6 +85,18 @@ struct RetryPolicyTests {
         #expect(RetryPolicy.onDemandDelay(previousFailures: 20) == 60)
     }
 
+    /// A rejected renegotiation is a lost connection: stage "Immer" must not log in again by itself.
+    @Test func rejectedLoginAfterConnectionFollowsTheStage() {
+        func next(_ connected: Bool, _ policy: CredentialPolicy, retried: Bool = false, reconnect: Bool = true) -> RejectedLogin {
+            RejectedLogin.next(afterConnection: connected, usesTOTP: true, alreadyRetried: retried, policy: policy, reconnectAutomatically: reconnect)
+        }
+        #expect(next(false, .always) == .retry && next(false, .always, retried: true) == .endSession)
+        #expect(next(true, .always) == .reauthenticate && next(true, .always, retried: true) == .reauthenticate)
+        #expect(next(true, .onConnect) == .retry && next(true, .never, retried: true) == .endSession)
+        #expect(next(true, .never, reconnect: false) == .endSession && next(true, .always, reconnect: false) == .endSession)
+        #expect(RejectedLogin.next(afterConnection: false, usesTOTP: false, alreadyRetried: false, policy: .never, reconnectAutomatically: true) == .endSession)
+    }
+
     @Test func onlyStageAlwaysAsksOnReconnect() {
         #expect(CredentialPolicy.always.requiresAuthenticationToReconnect)
         #expect(!CredentialPolicy.onConnect.requiresAuthenticationToReconnect)
@@ -156,6 +168,18 @@ struct SettingsGuardTests {
         #expect(!guardian.isUnlocked && calls.count == 3)
     }
 
+    /// An open settings window redraws only when a property changes.
+    @Test func expiryLocksByItself() async throws {
+        let defaults = UserDefaults(suiteName: "SettingsGuardTests-\(UUID().uuidString)")!
+        let guardian = SettingsGuard(defaults: defaults, authenticator: FakeAuthenticator(succeeds: true, calls: .init()),
+                                     observeSystem: false, expirySleep: { _ in try? await Task.sleep(for: .milliseconds(50)) })
+        #expect(await guardian.authorize(reason: "x"))
+        let locks = guardian.lockCount
+        #expect(guardian.unlockedUntil != nil)
+        for _ in 0..<100 where guardian.unlockedUntil != nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(guardian.unlockedUntil == nil && guardian.lockCount == locks + 1)
+    }
+
     @Test func failedAuthenticationKeepsLock() async {
         let (guardian, _, _) = makeGuard(succeeds: false)
         #expect(!(await guardian.authorize(reason: "x")))
@@ -196,6 +220,22 @@ struct OtherUserSessionTests {
         #expect(model.vpn.simulatedTunnel?.ownedByCaller == false && model.vpn.status == .connected)
     }
 
+    @Test func testingDoesNotEndOtherUsersTunnel() async {
+        let model = AppModel.simulation(connections: 3)
+        model.vpn.simulateOtherUserTunnel()
+        let request = SessionRequest(connectionID: "import-test", username: "u", authMode: .passwordOnly)
+        #expect(await model.testConnection(request: request, secrets: Data()) == AppModel.otherUserText)
+        #expect(model.vpn.simulatedTunnel?.ownedByCaller == false && model.vpn.status == .connected)
+    }
+
+    @Test func protectionOptionsComeFromThisUsersSettings() async {
+        let model = AppModel.simulation(connections: 1)
+        #expect(model.vpn.protocolOptions == model.protocolOptions)
+        model.appSettings.blockOutsideTunnel = true
+        await model.settingsChanged()
+        #expect(model.vpn.protocolOptions.includeAllNetworks)
+    }
+
     @Test func onDemandOfOtherUserIsLeftAlone() async throws {
         let model = AppModel.simulation(connections: 3)
         model.vpn.simulateOtherUserTunnel()
@@ -210,6 +250,52 @@ struct OtherUserSessionTests {
         model.vpn.simulateConnected(id: id)
         #expect(!model.otherUserSession && !model.configurationUsedByOtherUser)
         #expect(model.state(of: id) == .connected)
+    }
+}
+
+/// SPEC 5.4: no higher stage and no deletion while a copy could still start the tunnel without asking.
+@MainActor
+struct OnDemandCopyTests {
+    private func modelWithOnDemand() async throws -> (AppModel, SavedConnection) {
+        let model = AppModel.simulation(connections: 3)
+        let connection = try #require(model.library.connections.first { $0.settings.policy == .never })
+        #expect(await model.setOnDemand(true, for: connection.id, consentGiven: true, authenticate: false))
+        return (model, connection)
+    }
+
+    @Test func raisingTheStageRemovesTheCopyFirst() async throws {
+        let (model, connection) = try await modelWithOnDemand()
+        var form = ConnectionForm(settings: connection.settings)
+        form.policy = .always
+        #expect(await model.saveEdits(connection.id, form: form, connectionSettings: connection.settings))
+        #expect(!model.vpn.onDemandEnabled)
+        #expect(model.library.connection(connection.id)?.settings.policy == .always)
+    }
+
+    @Test func stageAndConnectionStayWhileTheCopyCannotBeDeleted() async throws {
+        let (model, connection) = try await modelWithOnDemand()
+        model.vpn.simulatesUnreachableExtension = true
+        var form = ConnectionForm(settings: connection.settings)
+        form.policy = .always
+        #expect(await model.saveEdits(connection.id, form: form, connectionSettings: connection.settings) == false)
+        #expect(model.library.connection(connection.id)?.settings.policy == .never)
+        #expect(model.message?.title == "Änderung nicht möglich")
+        #expect(model.vpn.onDemandEnabled)
+        await model.delete(connection.id)
+        #expect(model.library.connection(connection.id) != nil)
+        // Switching On-Demand off is always possible.
+        #expect(await model.setOnDemand(false, for: connection.id, consentGiven: false, authenticate: false))
+        #expect(!model.vpn.onDemandEnabled)
+    }
+
+    /// A paused On-Demand must not come back after the stage was raised.
+    @Test func raisingTheStageEndsThePauseForAnUpdate() async throws {
+        let (model, connection) = try await modelWithOnDemand()
+        model.appSettings.onDemandPausedForUpdate = true
+        var form = ConnectionForm(settings: connection.settings)
+        form.policy = .onConnect
+        #expect(await model.saveEdits(connection.id, form: form, connectionSettings: connection.settings))
+        #expect(!model.appSettings.onDemandPausedForUpdate)
     }
 }
 

@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// The extension's XPC service. It is reachable system-wide, so the system itself checks
-/// every message against `Identifiers.appCodeRequirement`; we never trust the PID.
+/// every message against `Identifiers.appCodeRequirement(build:)`; we never trust the PID.
 final class XPCServer: NSObject, NSXPCListenerDelegate {
     private let extensionBuild: String
     private let listener: NSXPCListener
@@ -16,7 +16,7 @@ final class XPCServer: NSObject, NSXPCListenerDelegate {
         }
         listener = NSXPCListener(machServiceName: serviceName)
         super.init()
-        listener.setConnectionCodeSigningRequirement(Identifiers.appCodeRequirement)
+        listener.setConnectionCodeSigningRequirement(Identifiers.appCodeRequirement(build: extensionBuild))
         listener.delegate = self
         logger.notice("XPC-Dienst \(serviceName, privacy: .public) eingerichtet")
     }
@@ -106,7 +106,7 @@ final class XPCConnectionHandler: NSObject, TunnelXPCProtocol, Sendable {
             case .success(let checked): checked.wipe()
             }
             do {
-                if let existing = try OnDemandStore.record(request.connectionID), existing.ownerUserID != peerUserID {
+                if let owner = try OnDemandStore.owner(request.connectionID), owner != peerUserID {
                     return .failure(.notPermitted)
                 }
                 try OnDemandStore.save(request, payload: secrets, ownerUserID: peerUserID)
@@ -119,8 +119,8 @@ final class XPCConnectionHandler: NSObject, TunnelXPCProtocol, Sendable {
 
         case .deleteOnDemandCopy(let connectionID):
             do {
-                guard let existing = try OnDemandStore.record(connectionID) else { return .ok }
-                guard existing.ownerUserID == peerUserID else { return .failure(.notPermitted) }
+                guard let owner = try OnDemandStore.owner(connectionID) else { return .ok }
+                guard owner == peerUserID else { return .failure(.notPermitted) }
                 try OnDemandStore.delete(connectionID)
                 return .ok
             } catch {
@@ -130,9 +130,21 @@ final class XPCConnectionHandler: NSObject, TunnelXPCProtocol, Sendable {
 
         case .onDemandCopyExists(let connectionID):
             do {
-                guard let existing = try OnDemandStore.record(connectionID) else { return .flag(false) }
-                return existing.ownerUserID == peerUserID ? .flag(true) : .failure(.notPermitted)
+                guard let owner = try OnDemandStore.owner(connectionID) else { return .flag(false) }
+                return owner == peerUserID ? .flag(true) : .failure(.notPermitted)
             } catch {
+                return .failure(.internalError)
+            }
+
+        case .pruneOnDemandCopies(let keeping):
+            do {
+                for copy in try OnDemandStore.allCopies() where copy.ownerUserID == peerUserID && copy.connectionID != keeping {
+                    try OnDemandStore.delete(copy.connectionID)
+                    logger.notice("Verwaiste On-Demand-Kopie gelöscht")
+                }
+                return .ok
+            } catch {
+                logger.error("Verwaiste On-Demand-Kopien nicht gelöscht: \(String(describing: error), privacy: .public)")
                 return .failure(.internalError)
             }
 

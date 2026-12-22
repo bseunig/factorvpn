@@ -1,9 +1,10 @@
 #!/bin/sh
 # Starts one test server variant (SPEC 11). Throwaway PKI and client profiles go to /pki,
 # which the test scripts mount from TestServer/pki (ignored by git).
-# A second argument split|full adds the tunnel targets of Etappe 3: web and DNS on 10.8.0.1,
+# A second argument split|full|ipv4only|blockipv6 adds the tunnel targets of Etappe 3: web and DNS on 10.8.0.1,
 # 10.99.0.1 (pushed route) and 10.98.0.1 (only reachable over the default route). The optional
 # third argument "network mask" is pushed as an extra route that covers the server's own address.
+# ipv4only serves no IPv6, blockipv6 pushes block-ipv6; the client must not let IPv6 bypass the VPN.
 set -eu
 VARIANT=${1:-1}
 TUNNEL=${2:-}
@@ -60,6 +61,7 @@ case "$VARIANT" in
   5) PROTO=tcp-server; PORT=1195; EXTRA="tls-crypt-v2 $PKI/tc2-server.key\n" ;;
   6) EXTRA='data-ciphers AES-256-CBC\nauth SHA256\n' ;;
   8) ORDER=static-challenge ;;
+  9) ORDER=password-only ;;
   *) echo "Unbekannte Variante $VARIANT" >&2; exit 1 ;;
 esac
 printf 'ORDER=%s\nREJECT_REUSED=%s\n' "$ORDER" "$REJECT_REUSED" > "$RUN/auth.env"
@@ -86,13 +88,17 @@ if [ -n "$TUNNEL" ]; then
     --address=/web.factorvpn.test/10.99.0.1 --address=/full.factorvpn.test/10.98.0.1 \
     --address=/web.factorvpn.test/fd00:99::1
   {
-    printf 'server-ipv6 fd00:8::/64\n'
-    printf 'push "route 10.99.0.0 255.255.255.0"\npush "route-ipv6 fd00:99::/64"\n'
+    printf 'push "route 10.99.0.0 255.255.255.0"\n'
+    # Must stay outside the tunnel even in a full tunnel with enforced routes.
+    printf 'push "route 10.97.0.0 255.255.255.0 net_gateway"\n'
+    if [ "$TUNNEL" != ipv4only ]; then printf 'server-ipv6 fd00:8::/64\npush "route-ipv6 fd00:99::/64"\n'; fi
     printf 'push "dhcp-option DNS 10.8.0.1"\n'
     if [ -n "$COVER" ]; then printf 'push "route %s"\n' "$COVER"; fi
     case "$TUNNEL" in
       split) printf 'push "dhcp-option DOMAIN factorvpn.test"\n' ;;
       full) printf 'push "redirect-gateway def1 ipv6"\n' ;;
+      ipv4only) ;;
+      blockipv6) printf 'push "redirect-gateway def1"\npush "block-ipv6"\n' ;;
       *) echo "Unbekannter Tunnelmodus $TUNNEL" >&2; exit 1 ;;
     esac
   } >> "$RUN/server.conf"

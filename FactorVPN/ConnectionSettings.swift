@@ -62,6 +62,7 @@ nonisolated struct ConnectionSettings: Codable, Sendable, Equatable {
         request.connectTimeout = options.connectTimeout
         request.reconnectAutomatically = options.reconnectAutomatically
         request.verboseLog = options.verboseLog
+        request.disconnectOnLogout = options.disconnectOnLogout
         return request
     }
 
@@ -73,6 +74,7 @@ nonisolated struct SessionOptions: Sendable, Equatable {
     var connectTimeout = 30
     var reconnectAutomatically = true
     var verboseLog = false
+    var disconnectOnLogout = true
 }
 
 /// SPEC 8.4: always, only in certain Wi-Fi networks, or except in trusted ones.
