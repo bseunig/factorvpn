@@ -152,7 +152,7 @@ Umsetzung:
 ### 5.3 Schutz der Einstellungen
 
 - Schalter „Änderungen schützen“, Standard **an**. Gilt für App-Einstellungen sowie Hinzufügen, Bearbeiten, Exportieren und Löschen von Verbindungen.
-- Nach der Anmeldung bleibt der Bereich 5 Minuten offen (wählbar: sofort sperren, 1, 5, 15 Minuten). Er sperrt außerdem bei Bildschirmsperre, Ruhezustand und Beenden.
+- Nach der Anmeldung bleibt der Bereich 5 Minuten offen (wählbar: sofort sperren, 1, 5, 15 Minuten). Bei „sofort sperren“ gibt „Entsperren …“ in den Einstellungen genau eine Änderung frei, höchstens 60 Sekunden lang. Er sperrt außerdem bei Bildschirmsperre, Ruhezustand und Beenden.
 - Auch das Ausschalten des Schutzes verlangt Authentifizierung.
 - Trennen geht immer ohne Abfrage.
 - Grenze, im Hilfetext nennen: Das ist ein Schutz der Oberfläche. Einfache Einstellungswerte kann ein Prozess desselben Benutzers ändern, und die VPN-Konfiguration lässt sich in den Systemeinstellungen löschen. Passwort und Secret schützt der Zugriffsschutz des Schlüsselbund-Eintrags. Die Stufe einer Verbindung daher aus dem Eintrag ableiten, nicht aus UserDefaults.

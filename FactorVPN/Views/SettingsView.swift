@@ -15,6 +15,17 @@ struct SettingsView: View {
         }
         .frame(width: 560)
         .frame(minHeight: 420)
+        .onChange(of: changeableSettings) { model.settingsGuard.endOneChange() }
+        .onDisappear { model.settingsGuard.endOneChange() }
+    }
+
+    /// Everything the protected panes can change except "Bei der Anmeldung starten" (AppModel.setLaunchAtLogin).
+    private var changeableSettings: [AnyHashable] {
+        let settings = model.appSettings
+        return [settings.showMenuBarIcon, settings.showDockIcon, settings.notifications, settings.connectAtLaunch,
+                settings.reconnectAutomatically, settings.disconnectOnSleep, settings.afterSleep, settings.disconnectOnLogout,
+                settings.connectTimeout, settings.blockOutsideTunnel, settings.allowLocalNetwork, settings.defaultPolicy,
+                settings.logLevel, model.updates.automaticallyChecks, model.updates.automaticallyInstalls]
     }
 }
 
@@ -23,12 +34,15 @@ private struct LockBar: View {
     let model: AppModel
 
     var body: some View {
-        if !model.settingsGuard.isUnlocked {
+        if model.settingsGuard.allowsOneChange {
+            Label("Für eine Änderung freigegeben.", systemImage: "lock.open")
+                .padding(10)
+        } else if !model.settingsGuard.isUnlocked {
             HStack {
                 Label("Änderungen sind geschützt.", systemImage: "lock.fill")
                 Spacer()
                 Button("Entsperren …") {
-                    Task { _ = await model.settingsGuard.authorize(reason: String(localized: "Einstellungen ändern")) }
+                    Task { await model.settingsGuard.unlockSettings(reason: String(localized: "Einstellungen ändern")) }
                 }
             }
             .padding(10)
@@ -47,7 +61,7 @@ private struct Pane<Content: View, Unprotected: View>: View {
         Form {
             LockBar(model: model)
             Group { content }
-                .disabled(!model.settingsGuard.isUnlocked)
+                .disabled(!model.settingsGuard.allowsSettingsChange)
             unprotected
         }
         .formStyle(.grouped)
@@ -189,10 +203,10 @@ private struct SecuritySettings: View {
                 }
                 .disabled(!model.settingsGuard.isProtected)
                 LabeledContent("Zustand") {
-                    Label(model.settingsGuard.isUnlocked ? String(localized: "Freigegeben") : String(localized: "Gesperrt"),
-                          systemImage: model.settingsGuard.isUnlocked ? "lock.open" : "lock.fill")
+                    Label(model.settingsGuard.allowsSettingsChange ? String(localized: "Freigegeben") : String(localized: "Gesperrt"),
+                          systemImage: model.settingsGuard.allowsSettingsChange ? "lock.open" : "lock.fill")
                 }
-                if model.settingsGuard.isUnlocked, model.settingsGuard.isProtected {
+                if model.settingsGuard.allowsSettingsChange, model.settingsGuard.isProtected {
                     Button("Jetzt sperren") { model.settingsGuard.lock(reason: "Benutzer") }
                 }
             } footer: {
@@ -204,7 +218,7 @@ private struct SecuritySettings: View {
                 Picker("Standardstufe für neue Verbindungen", selection: Bindable(model.appSettings).defaultPolicy) {
                     ForEach(CredentialPolicy.allCases, id: \.self) { Text($0.text).tag($0) }
                 }
-                .disabled(!model.settingsGuard.isUnlocked)
+                .disabled(!model.settingsGuard.allowsSettingsChange)
                 Text(model.appSettings.defaultPolicy.explanation)
                     .font(.callout).foregroundStyle(.secondary)
             }

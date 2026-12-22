@@ -790,7 +790,10 @@ final class AppModel {
     }
 
     func setLaunchAtLogin(_ enabled: Bool) async {
-        guard await settingsGuard.authorize(reason: String(localized: "Start bei Anmeldung ändern")) else { return }
+        if !settingsGuard.allowsSettingsChange {
+            guard await settingsGuard.authorize(reason: String(localized: "Start bei Anmeldung ändern")) else { return }
+        }
+        settingsGuard.endOneChange()
         guard !simulated else { return }
         do {
             if enabled { try SMAppService.mainApp.register() } else { try await SMAppService.mainApp.unregister() }

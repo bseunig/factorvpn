@@ -168,6 +168,36 @@ struct SettingsGuardTests {
         #expect(!guardian.isUnlocked && calls.count == 3)
     }
 
+    /// "Sofort wieder sperren": the settings must still be changeable, one at a time, and nothing else opens.
+    @Test func immediatelyAllowsOneSettingsChange() async {
+        let (guardian, _, calls) = makeGuard()
+        await guardian.setUnlockDuration(.immediately)
+        #expect(!guardian.allowsSettingsChange)
+        await guardian.unlockSettings(reason: "x")
+        #expect(guardian.allowsSettingsChange && !guardian.isUnlocked && calls.count == 2)
+        #expect(await guardian.authorize(reason: "Verbindung löschen") && calls.count == 3)
+        #expect(guardian.allowsSettingsChange)
+        guardian.endOneChange()
+        #expect(!guardian.allowsSettingsChange)
+        await guardian.unlockSettings(reason: "x")
+        guardian.lock(reason: "Bildschirmsperre")
+        #expect(!guardian.allowsSettingsChange)
+    }
+
+    @Test func oneChangeExpiresAndNeedsAuthentication() async throws {
+        let defaults = UserDefaults(suiteName: "SettingsGuardTests-\(UUID().uuidString)")!
+        defaults.set(0, forKey: "protectChangesDuration")
+        let guardian = SettingsGuard(defaults: defaults, authenticator: FakeAuthenticator(succeeds: true, calls: .init()),
+                                     observeSystem: false, expirySleep: { _ in try? await Task.sleep(for: .milliseconds(50)) })
+        await guardian.unlockSettings(reason: "x")
+        #expect(guardian.allowsOneChange)
+        for _ in 0..<100 where guardian.allowsOneChange { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!guardian.allowsOneChange)
+        let refused = SettingsGuard(defaults: defaults, authenticator: FakeAuthenticator(succeeds: false, calls: .init()), observeSystem: false)
+        await refused.unlockSettings(reason: "x")
+        #expect(!refused.allowsSettingsChange)
+    }
+
     /// An open settings window redraws only when a property changes.
     @Test func expiryLocksByItself() async throws {
         let defaults = UserDefaults(suiteName: "SettingsGuardTests-\(UUID().uuidString)")!

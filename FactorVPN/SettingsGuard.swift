@@ -36,6 +36,9 @@ final class SettingsGuard {
     private(set) var unlockedUntil: Date?
     /// Changes with every lock, also while nothing was unlocked; views hide revealed codes then.
     private(set) var lockCount = 0
+    /// "Sofort wieder sperren": unlocking the settings allows a single change there. Nothing else may
+    /// rely on it, so it is not part of `isUnlocked`.
+    private(set) var allowsOneChange = false
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let authenticator: any OwnerAuthenticator
@@ -46,6 +49,7 @@ final class SettingsGuard {
     @ObservationIgnored private var expiry: Task<Void, Never>?
     private let logger = Logger(subsystem: Identifiers.logSubsystem, category: "guard")
 
+    private static let oneChangeLimit = Duration.seconds(60)
     private static let protectedKey = "protectChanges"
     private static let durationKey = "protectChangesDuration"
 
@@ -67,6 +71,23 @@ final class SettingsGuard {
         return now() < unlockedUntil
     }
 
+    /// Whether the controls in the settings window are usable.
+    var allowsSettingsChange: Bool { isUnlocked || allowsOneChange }
+
+    /// The button "Entsperren …" in the settings.
+    func unlockSettings(reason: String) async {
+        guard !allowsSettingsChange, await authenticate(reason: reason) != nil else { return }
+        if unlockDuration == .immediately {
+            allowsOneChange = true
+            scheduleExpiry(after: Self.oneChangeLimit)
+        }
+    }
+
+    /// After a change in the settings and when their window closes.
+    func endOneChange() {
+        if allowsOneChange { lock(reason: "nach einer Änderung") }
+    }
+
     /// Runs nothing itself; returns whether the caller may make the change now.
     func authorize(reason: String) async -> Bool {
         if isUnlocked { return true }
@@ -83,7 +104,7 @@ final class SettingsGuard {
             let context = try await authenticator.authenticate(reason: reason)
             if unlockDuration != .immediately {
                 unlockedUntil = now().addingTimeInterval(TimeInterval(unlockDuration.rawValue))
-                scheduleExpiry()
+                scheduleExpiry(after: .seconds(unlockDuration.rawValue))
             }
             logger.notice("Änderungen freigegeben")
             return context
@@ -112,9 +133,8 @@ final class SettingsGuard {
     }
 
     /// Views only redraw when a property changes, so an open settings window would stay usable.
-    private func scheduleExpiry() {
+    private func scheduleExpiry(after duration: Duration) {
         expiry?.cancel()
-        let duration = Duration.seconds(unlockDuration.rawValue)
         expiry = Task { [weak self, expirySleep] in
             await expirySleep(duration)
             guard !Task.isCancelled else { return }
@@ -126,8 +146,9 @@ final class SettingsGuard {
         lockCount += 1
         expiry?.cancel()
         expiry = nil
-        guard unlockedUntil != nil else { return }
+        guard unlockedUntil != nil || allowsOneChange else { return }
         unlockedUntil = nil
+        allowsOneChange = false
         logger.notice("Einstellungen gesperrt: \(reason, privacy: .public)")
     }
 
