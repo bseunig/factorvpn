@@ -5,25 +5,40 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>FactorVPN</title>
         <sparkle:bundleIdentifier>dev.seunig.FactorVPN</sparkle:bundleIdentifier>
         <item>
-            <title>1.0</title>
-            <pubDate>Mon, 21 Dec 2026 23:20:43 +0100</pubDate>
+            <title>1.0.1</title>
+            <pubDate>Tue, 22 Dec 2026 17:29:59 +0100</pubDate>
             <link>https://github.com/bseunig/factorvpn</link>
-            <sparkle:version>1797891575</sparkle:version>
-            <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
+            <sparkle:version>1797956931</sparkle:version>
+            <sparkle:shortVersionString>1.0.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>27.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[Erste veröffentlichte Fassung von FactorVPN.
+            <description sparkle:format="markdown"><![CDATA[Sicherheitsupdate. Wir empfehlen allen, es zu installieren.
 
-- OpenVPN-Verbindungen mit Passwort, Zertifikat und automatisch erzeugtem Einmalcode (TOTP)
-- Zugangsdaten im Schlüsselbund, auf Wunsch mit Touch ID bei jedem Verbinden
-- On-Demand, Neuverbinden nach Ruhezustand und Netzwechsel
-- Signierte automatische Updates, die eine laufende Verbindung nicht unterbrechen
+Datenverkehr
+- IPv6 läuft nicht mehr am VPN vorbei, wenn der gesamte Verkehr hindurch soll und der Server kein IPv6 anbietet oder es sperren lässt.
+- Routen des VPN haben Vorrang vor Routen, die ein fremdes Netz vorgibt (TunnelVision, CVE-2024-3661).
+- FactorVPN weist im Protokoll darauf hin, wenn IPv6 oder die Namensauflösung außerhalb des VPN bleiben.
+
+Zugangsdaten und Touch ID
+- Eine strengere Abfragestufe und das Löschen einer Verbindung entfernen die On-Demand-Kopie der Zugangsdaten zuverlässig.
+- In der Stufe „Immer“ meldet sich FactorVPN nach einer vom Server abgelehnten Anmeldung nicht mehr ohne Abfrage neu an.
+- Benutzername und Server von On-Demand sind für andere Benutzer dieses Macs nicht mehr lesbar.
+- Kopierte Codes bleiben auf diesem Mac, angezeigte Codes verschwinden nach einer Minute oder beim Sperren.
+
+Mehrere Benutzer
+- „Beim Abmelden trennen“ wirkt auch, wenn FactorVPN beendet ist.
+- „Verbindung testen“ trennt nicht mehr die Verbindung eines anderen Benutzers.
+- Es gelten immer die Schutzeinstellungen des Benutzers, der sich verbindet.
+
+Import und Protokoll
+- Anweisungen, die ein Profil in Kommentaren oder hinter „setenv opt“ versteckt, werden erkannt.
+- Fehlermeldungen mit Servernamen oder Profilteilen erscheinen im Systemprotokoll nur noch als private Daten.
 
 Benötigt macOS 27 auf einem Mac mit Apple-Chip.
 ]]></description>
-            <enclosure url="https://github.com/bseunig/factorvpn/releases/download/v1.0/FactorVPN-1.0.dmg" length="9223928" type="application/octet-stream" sparkle:edSignature="j8cU/NPO9y7d1P1OC+4rGHq713EBlonOSN6HVM9b8K/wVyNNPp2wpstJXpyFp7sRs5DGisCzZ7D3tCwrerXvBg=="></enclosure>
+            <enclosure url="https://github.com/bseunig/factorvpn/releases/download/v1.0.1/FactorVPN-1.0.1.dmg" length="9258898" type="application/octet-stream" sparkle:edSignature="w5wdtjACggTSPf5oOSoaAUn4Qy2tOLw3K5sdjd8VN/EEH3teotew+qxFtJmBm3k+9mskDaAia5Fcq5IoBH7/AQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: NZH2BsV2mVlYzXc94uETcDaJ8ESUFhGcguVJM5Nwqs6UjUxUoW0wZ4xWM7ZKXSu8QzLkjD0xseTBthyQFbiQAw==
-length: 1674
+edSignature: mFr2I10/rzwo9Owo8cxayEwxtk1JZJYtuyJCEp2wE+D224UBC7iclCrbAchwQJPMDJQuwI/iNLOQscBt2pqECQ==
+length: 2709
 -->
