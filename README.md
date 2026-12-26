@@ -2,7 +2,7 @@
 
 Nativer OpenVPN-Client für macOS 27 auf Macs mit Apple-Chip. FactorVPN speichert zu jeder Verbindung Benutzername, Passwort und ein TOTP-Secret und setzt bei jeder Anmeldung einen frischen Einmalcode an das Passwort. Für VPN-Zugänge, die Passwort und Code in einem Feld erwarten, entfällt so das Abtippen aus der Authenticator-App.
 
-> **Vollständig mit Claude entwickelt.** Quelltext, Tests, Skripte und Dokumentation dieses Projekts hat Claude, das KI-Modell von Anthropic, in [Claude Code](https://claude.com/claude-code) geschrieben. Mehr dazu unter [Entwicklung mit Claude](#entwicklung-mit-claude).
+> **Vollständig mit Claude entwickelt.** Quelltext, Tests, Skripte und Dokumentation dieses Projekts hat Claude, das KI-Modell von Anthropic, in [Claude Code](https://claude.com/claude-code) geschrieben. Ein Mensch hat die fertige App getestet, den Code aber nicht geprüft. Mehr dazu unter [Entwicklung mit Claude](#entwicklung-mit-claude).
 
 ![Hauptfenster von FactorVPN mit einer getrennten Verbindung, der Taste „Verbinden“ und den Profildaten](docs/screenshots/verbindung.png)
 
@@ -86,7 +86,7 @@ Weitere Befehle (Tests, Testserver, Abnahmeskripte) stehen in [CLAUDE.md](CLAUDE
 
 ## Entwicklung mit Claude
 
-FactorVPN ist vollständig mit Claude entstanden: App, Netzwerkerweiterung, OpenVPN-Brücke, Tests, Testserver, Release-Skripte und Dokumentation. Ein Mensch gab die Ziele vor, traf die Entscheidungen und übernahm die Schritte, die Claude nicht ausführen kann, etwa Freigaben in macOS, Zertifikate und Touch ID. Nicht von Claude stammen die unter [Lizenz](#lizenz) genannten Komponenten.
+FactorVPN ist vollständig mit Claude entstanden: App, Netzwerkerweiterung, OpenVPN-Brücke, Tests, Testserver, Release-Skripte und Dokumentation. Ein Mensch gab die Ziele vor, traf die Entscheidungen und übernahm die Schritte, die Claude nicht ausführen kann, etwa Freigaben in macOS, Zertifikate und Touch ID. Er hat auch die fertige App getestet. Eine Prüfung des Codes durch Menschen hat nicht stattgefunden. Nicht von Claude stammen die unter [Lizenz](#lizenz) genannten Komponenten.
 
 Gearbeitet wurde in Etappen nach [SPEC.md](SPEC.md), jede mit Tests und einer Abnahme am Ende. Die Arbeitsregeln für Claude stehen in [CLAUDE.md](CLAUDE.md).
 
