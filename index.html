@@ -90,22 +90,20 @@ section { padding: clamp(72px, 10vw, 128px) 0; }
 .uhr circle { fill: none; stroke-width: 4; stroke: var(--linie); }
 .uhr .rest { stroke: var(--akzent-text); stroke-linecap: round; }
 
-.raster { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
+.raster { --rand: 34px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
 .kachel { grid-column: span 3; background: var(--kachel); border-radius: 28px; padding: 34px 34px 0; overflow: hidden; display: flex; flex-direction: column; gap: 12px; }
 .kachel.text { padding-bottom: 34px; }
 .kachel.breit { grid-column: span 6; }
 .kachel p { color: var(--leise); text-wrap: pretty; }
-.kachel figure { margin-top: auto; padding-top: 24px; }
-.ausschnitt { margin-inline: -34px; background: var(--himmel); padding: 34px 34px 0 !important; height: 330px; overflow: hidden; display: flex; justify-content: center; align-items: flex-start; }
-.ausschnitt img { border-radius: 13px; box-shadow: var(--schatten); width: 440px; max-width: none; }
-.ausschnitt.menue { padding-top: 28px !important; justify-content: center; }
-.ausschnitt.menue img { width: 268px; border-radius: 14px; }
-.kachel .ausschnitt { margin-top: auto; }
+.ausschnitt, .ausblick { background: var(--himmel); padding: var(--rand); display: grid; place-items: center; overflow: hidden; }
+.ausschnitt { margin: auto calc(-1 * var(--rand)) 0; flex: 1; }
+.ausschnitt picture, .ausblick picture { width: 100%; }
+.ausschnitt img, .ausblick img { width: 100%; max-width: 500px; margin-inline: auto; border-radius: 2.9% / 3.1%; box-shadow: var(--schatten); }
+.ausschnitt.menue img { max-width: 268px; border-radius: 14px; }
+.kachel p + .ausschnitt { margin-top: 14px; }
 .quer { display: grid; grid-template-columns: 1fr 1.15fr; gap: 40px; align-items: center; padding: 0 0 0 44px; }
-.quer > div { display: grid; gap: 12px; padding-block: 44px; }
-.quer .ausblick { align-self: stretch; background: var(--himmel); padding: 40px 0; overflow: hidden; justify-items: center; align-items: center; }
-.quer .ausblick picture { width: 100%; }
-.quer .ausblick img { width: min(500px, 88%); margin-inline: auto; border-radius: 16px; box-shadow: var(--schatten); }
+.quer > div:first-child { display: grid; gap: 12px; padding-block: 44px; }
+.quer .ausblick { align-self: stretch; }
 
 .stufen { list-style: none; padding: 0; display: grid; gap: 0; margin-top: 8px; }
 .stufen li { padding: 14px 0; border-top: 1px solid var(--linie); }
@@ -147,11 +145,11 @@ footer { background: var(--flaeche); padding: 30px 0 44px; font-size: 13px; line
 footer .breite { display: grid; gap: 14px; }
 footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; border-top: 1px solid var(--linie); padding-top: 14px; }
 
+@media (min-width: 821px) { .kachel p:has(+ .ausschnitt) { min-height: calc(3 * 1.47em); } }
 @media (max-width: 820px) {
   .kachel, .kachel.breit { grid-column: span 6; }
   .quer { grid-template-columns: 1fr; padding: 0; gap: 0; }
-  .quer > div { padding: 34px 34px 30px; }
-  .quer .ausblick { padding: 34px 0; }
+  .quer > div:first-child { padding: 34px 34px 30px; }
   .hinweis, .punkteliste, .schritte { grid-template-columns: 1fr; }
   .leiste .link { display: none; }
 }
@@ -159,12 +157,10 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; border-top: 1px soli
   .kopf { padding-top: 48px; }
   .kachel { padding: 26px 24px 0; }
   .kachel.text { padding-bottom: 26px; }
-  .ausschnitt { margin-inline: -24px; padding: 24px 24px 0 !important; justify-content: flex-start; height: 280px; }
-  .ausschnitt img { width: 400px; }
-  .quer > div { padding: 26px 24px; }
-  .quer .ausblick { padding: 24px 0; }
+  .raster { --rand: 24px; }
+  .quer > div:first-child { padding: 26px 24px; }
   .kachel.quer { padding: 0; }
-  .buehne { margin-inline: -8px; border-radius: 22px; padding: 14px; }
+  .buehne { border-radius: 28px; padding: 14px; }
   .daten { grid-template-columns: 1fr; }
   .daten dt { padding-bottom: 0; }
   .daten dd { border-top: 0; padding-top: 4px; }
@@ -230,7 +226,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; border-top: 1px soli
       <article class="kachel">
         <h3>Immer in der Menüleiste.</h3>
         <p>Verbinden, trennen oder den aktuellen Code kopieren, ohne das Fenster zu öffnen. Das Schild zeigt den Zustand.</p>
-        <figure class="ausschnitt menue"><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/menue-dunkel.png"><img src="bilder/menue-hell.png" width="536" height="612" alt="Menü in der Menüleiste mit „Büro“ trennen, zwei weiteren Verbindungen und „Code kopieren“" decoding="async"></picture></figure>
+        <figure class="ausschnitt menue"><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/menue-dunkel.png"><img src="bilder/menue-hell.png" width="536" height="593" alt="Menü in der Menüleiste mit „Büro“ trennen, zwei weiteren Verbindungen und „Code kopieren“" decoding="async"></picture></figure>
       </article>
       <article class="kachel">
         <h3>Bleibt verbunden.</h3>
