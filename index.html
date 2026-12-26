@@ -1,9 +1,388 @@
 <!DOCTYPE html>
 <html lang="de">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>FactorVPN</title></head>
-<body style="font: 17px/1.5 -apple-system, sans-serif; max-width: 34em; margin: 4em auto; padding: 0 1em; color-scheme: light dark">
-<h1>FactorVPN</h1>
-<p>Nativer OpenVPN-Client für macOS 27 mit TOTP.</p>
-<p><a href="https://github.com/bseunig/factorvpn/releases/latest">Laden</a> · <a href="https://github.com/bseunig/factorvpn">Quelltext und Hinweise</a></p>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FactorVPN</title>
+<meta name="description" content="Nativer OpenVPN-Client für macOS 27, der den Einmalcode bei jeder Anmeldung selbst erzeugt. Mit Schlüsselbund, Touch ID und On-Demand. Quelloffen.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://factorvpn.seunig.dev/">
+<link rel="icon" type="image/png" href="bilder/icon.png">
+<link rel="apple-touch-icon" href="bilder/icon.png">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="de_DE">
+<meta property="og:title" content="FactorVPN">
+<meta property="og:description" content="OpenVPN für den Mac, ohne Codes abzutippen.">
+<meta property="og:url" content="https://factorvpn.seunig.dev/">
+<meta property="og:image" content="https://factorvpn.seunig.dev/bilder/verbunden-hell.png">
+<style>
+/* Aufbau: ruhige Textspalte, große Fensterbilder, ein Kachelraster; Akzent nur für Handlungen. */
+:root {
+  color-scheme: light dark;
+  --grund: #ffffff; --flaeche: #f5f5f7; --kachel: #ffffff;
+  --text: #1d1d1f; --leise: #6e6e73; --linie: #d2d2d7;
+  --akzent: #0071e3; --akzent-text: #0066cc; --hinweis: #b64400;
+  --himmel: linear-gradient(160deg, #cfe3fa, #8fbdf2 55%, #6b99e6);
+  --schatten: 0 24px 60px rgb(20 50 110 / .28), 0 2px 8px rgb(20 50 110 / .14);
+  --schrift: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --grund: #000000; --flaeche: #101012; --kachel: #1d1d1f;
+    --text: #f5f5f7; --leise: #a1a1a6; --linie: #38383c;
+    --akzent: #0071e3; --akzent-text: #4aa3ff; --hinweis: #ff9f4a;
+    --himmel: linear-gradient(160deg, #0d1a38, #143066 55%, #0a1530);
+    --schatten: 0 24px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .08);
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 68px; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--grund); color: var(--text); font: 400 17px/1.47 var(--schrift); letter-spacing: -.012em; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; }
+h1, h2, h3 { text-wrap: balance; }
+h1 { font-size: clamp(40px, 7.2vw, 80px); line-height: 1.05; letter-spacing: -.025em; font-weight: 700; }
+h1 span { display: inline-block; text-wrap: balance; }
+h2 { font-size: clamp(32px, 4.8vw, 56px); line-height: 1.08; letter-spacing: -.02em; font-weight: 700; }
+h3 { font-size: clamp(22px, 2.4vw, 28px); line-height: 1.16; letter-spacing: -.012em; font-weight: 600; }
+a { color: var(--akzent-text); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 3px solid var(--akzent-text); outline-offset: 3px; border-radius: 8px; }
+img { display: block; max-width: 100%; height: auto; }
+.breite { width: min(1080px, 100% - 40px); margin-inline: auto; }
+.leise { color: var(--leise); }
+.gross { font-size: clamp(19px, 2.1vw, 24px); line-height: 1.38; letter-spacing: -.008em; text-wrap: pretty; }
+.springen { position: absolute; left: -999px; }
+.springen:focus { left: 20px; top: 12px; z-index: 20; background: var(--kachel); padding: 8px 14px; }
+
+.leiste { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--grund) 76%, transparent); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid color-mix(in srgb, var(--linie) 60%, transparent); }
+.leiste .breite { display: flex; align-items: center; gap: 28px; height: 52px; }
+.marke { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 19px; color: var(--text); margin-right: auto; }
+.marke:hover { text-decoration: none; }
+.leiste .link { color: var(--text); font-size: 14px; }
+
+.knopf { display: inline-block; background: var(--akzent); color: #fff; border-radius: 980px; padding: 12px 24px; font-size: 17px; line-height: 1.2; }
+.knopf:hover { background: #0077ed; text-decoration: none; }
+.leiste .knopf { padding: 6px 14px; font-size: 14px; }
+
+.kopf { text-align: center; padding: 72px 0 0; }
+.kopf .icon { width: 112px; height: 112px; margin: 0 auto 26px; }
+.kopf .gross { max-width: 35em; margin: 20px auto 0; }
+.handeln { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px 28px; margin: 30px 0 14px; }
+.klein { font-size: 14px; line-height: 1.45; color: var(--leise); }
+.buehne { margin-top: 56px; background: var(--himmel); border-radius: 30px; padding: clamp(18px, 6vw, 76px); overflow: hidden; }
+.fenster { border-radius: 1.75% / 2.5%; box-shadow: var(--schatten); }
+.buehne img { border-radius: 1.75% / 2.5%; box-shadow: var(--schatten); margin-inline: auto; width: 900px; }
+
+section { padding: clamp(72px, 10vw, 128px) 0; }
+.flaeche { background: var(--flaeche); }
+.einleitung { max-width: 760px; margin-bottom: 52px; }
+.einleitung .gross { margin-top: 18px; }
+
+/* Passwort und Code */
+.feld { display: grid; justify-items: center; gap: 22px; text-align: center; }
+.feld-kasten { display: inline-flex; align-items: center; gap: clamp(10px, 2.4vw, 26px); background: var(--flaeche); border-radius: 26px; padding: clamp(18px, 3.4vw, 34px) clamp(20px, 5vw, 54px); font-size: clamp(25px, 6.2vw, 64px); line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
+.punkte { color: var(--leise); letter-spacing: .04em; font-size: .72em; }
+.code { color: var(--akzent-text); }
+.uhr { width: .72em; height: .72em; transform: rotate(-90deg); flex: none; }
+.uhr circle { fill: none; stroke-width: 4; stroke: var(--linie); }
+.uhr .rest { stroke: var(--akzent-text); stroke-linecap: round; }
+
+.raster { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
+.kachel { grid-column: span 3; background: var(--kachel); border-radius: 28px; padding: 34px 34px 0; overflow: hidden; display: flex; flex-direction: column; gap: 12px; }
+.kachel.text { padding-bottom: 34px; }
+.kachel.breit { grid-column: span 6; }
+.kachel p { color: var(--leise); text-wrap: pretty; }
+.kachel figure { margin-top: auto; padding-top: 24px; }
+.ausschnitt { margin-inline: -34px; background: var(--himmel); padding: 34px 34px 0 !important; height: 330px; overflow: hidden; display: flex; justify-content: center; align-items: flex-start; }
+.ausschnitt img { border-radius: 13px; box-shadow: var(--schatten); width: 440px; max-width: none; }
+.ausschnitt.menue { padding-top: 28px !important; justify-content: center; }
+.ausschnitt.menue img { width: 268px; border-radius: 14px; }
+.kachel .ausschnitt { margin-top: auto; }
+.quer { display: grid; grid-template-columns: 1fr 1.15fr; gap: 40px; align-items: center; padding: 0 0 0 44px; }
+.quer > div { display: grid; gap: 12px; padding-block: 44px; }
+.quer .ausblick { align-self: stretch; background: var(--himmel); padding: 40px 0; overflow: hidden; justify-items: center; align-items: center; }
+.quer .ausblick img { width: min(500px, 88%); margin-inline: auto; border-radius: 16px; box-shadow: var(--schatten); }
+
+.stufen { list-style: none; padding: 0; display: grid; gap: 0; margin-top: 8px; }
+.stufen li { padding: 14px 0; border-top: 1px solid var(--linie); }
+.stufen strong { display: block; font-weight: 600; }
+.stufen span { color: var(--leise); font-size: 15px; }
+.tasten { display: grid; grid-template-columns: 1fr auto; gap: 0; margin-top: 8px; }
+.tasten dt, .tasten dd { padding: 10px 0; border-top: 1px solid var(--linie); }
+.tasten dd { text-align: right; }
+kbd { font: 500 15px/1 var(--schrift); background: var(--flaeche); border: 1px solid var(--linie); border-radius: 6px; padding: 4px 8px; display: inline-block; min-width: 30px; text-align: center; }
+
+.hinweis { border-radius: 28px; background: var(--flaeche); padding: clamp(28px, 5vw, 52px); display: grid; grid-template-columns: 1fr 1.35fr; gap: 20px 52px; margin-top: 64px; }
+.hinweis h3 { color: var(--hinweis); font-size: clamp(24px, 3vw, 34px); }
+.hinweis div { display: grid; gap: 14px; }
+.punkteliste { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 52px; }
+.punkteliste h3 { font-size: 21px; margin-bottom: 8px; }
+.punkteliste p { color: var(--leise); }
+
+.schritte { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 52px 36px; }
+.schritte img { border-radius: 1.75% / 2.5%; box-shadow: 0 10px 30px rgb(20 40 80 / .16), 0 0 0 1px color-mix(in srgb, var(--linie) 50%, transparent); }
+.schritte h3 { margin: 24px 0 8px; font-size: 21px; }
+.schritte h3 span { color: var(--leise); }
+.schritte p { color: var(--leise); }
+
+.daten { display: grid; grid-template-columns: 220px 1fr; border-bottom: 1px solid var(--linie); }
+.daten dt, .daten dd { padding: 20px 0; border-top: 1px solid var(--linie); }
+.daten dt { font-weight: 600; padding-right: 20px; }
+
+details { border-top: 1px solid var(--linie); }
+details:last-of-type { border-bottom: 1px solid var(--linie); }
+summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 20px; padding: 22px 0; font-size: 19px; font-weight: 600; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: ""; flex: none; width: 10px; height: 10px; margin: 5px 6px 0 0; border: solid var(--leise); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
+details[open] summary::after { transform: translateY(5px) rotate(225deg); }
+details p { max-width: 44em; padding-bottom: 24px; color: var(--leise); }
+
+.schluss { text-align: center; }
+.schluss .icon { width: 88px; height: 88px; margin: 0 auto 22px; }
+footer { background: var(--flaeche); padding: 30px 0 44px; font-size: 13px; line-height: 1.5; color: var(--leise); }
+footer .breite { display: grid; gap: 14px; }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; border-top: 1px solid var(--linie); padding-top: 14px; }
+
+@media (max-width: 820px) {
+  .kachel, .kachel.breit { grid-column: span 6; }
+  .quer { grid-template-columns: 1fr; padding: 0; gap: 0; }
+  .quer > div { padding: 34px 34px 30px; }
+  .quer .ausblick { padding: 34px 0; }
+  .hinweis, .punkteliste, .schritte { grid-template-columns: 1fr; }
+  .leiste .link { display: none; }
+}
+@media (max-width: 520px) {
+  .kopf { padding-top: 48px; }
+  .kachel { padding: 26px 24px 0; }
+  .kachel.text { padding-bottom: 26px; }
+  .ausschnitt { margin-inline: -24px; padding: 24px 24px 0 !important; justify-content: flex-start; height: 280px; }
+  .ausschnitt img { width: 400px; }
+  .quer > div { padding: 26px 24px; }
+  .quer .ausblick { padding: 24px 0; }
+  .kachel.quer { padding: 0; }
+  .buehne { margin-inline: -8px; border-radius: 22px; padding: 14px; }
+  .daten { grid-template-columns: 1fr; }
+  .daten dt { padding-bottom: 0; }
+  .daten dd { border-top: 0; padding-top: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+<a class="springen" href="#inhalt">Zum Inhalt</a>
+<header class="leiste">
+  <div class="breite">
+    <a class="marke" href="#inhalt"><img src="bilder/icon.png" width="26" height="26" alt="">FactorVPN</a>
+    <a class="link" href="#funktionen">Funktionen</a>
+    <a class="link" href="#sicherheit">Sicherheit</a>
+    <a class="link" href="#einrichten">Einrichten</a>
+    <a class="link" href="#daten">Technische Daten</a>
+    <a class="link" href="#fragen">Fragen</a>
+    <a class="knopf" data-laden href="https://github.com/bseunig/factorvpn/releases/latest">Laden</a>
+  </div>
+</header>
+
+<main id="inhalt">
+<div class="kopf breite">
+  <img class="icon" src="bilder/icon.png" width="112" height="112" alt="">
+  <h1><span>OpenVPN für den Mac.</span> <span>Ohne Codes abzutippen.</span></h1>
+  <p class="gross leise">FactorVPN erzeugt den Einmalcode bei jeder Anmeldung selbst und setzt ihn an Ihr Passwort. Sie klicken auf „Verbinden“.</p>
+  <div class="handeln">
+    <a class="knopf" data-laden href="https://github.com/bseunig/factorvpn/releases/latest">FactorVPN laden</a>
+    <a href="https://github.com/bseunig/factorvpn">Quelltext auf GitHub</a>
+  </div>
+  <p class="klein"><span data-version></span>Kostenlos und quelloffen. Für macOS 27 auf Macs mit Apple-Chip. Oberfläche auf Deutsch.</p>
+  <div class="buehne"><picture><source type="image/avif" media="(prefers-color-scheme: dark)" srcset="bilder/verbunden-dunkel.avif"><source type="image/avif" srcset="bilder/verbunden-hell.avif"><img src="bilder/verbunden-hell.png" width="1800" height="1264" alt="FactorVPN mit drei Verbindungen in der Seitenleiste. „Büro“ ist verbunden; darunter stehen Dauer, Tunnel-IP, Server, Verschlüsselung und Datenmenge." fetchpriority="high" decoding="async"></picture></div>
+</div>
+
+<section aria-labelledby="code-titel">
+  <div class="breite feld">
+    <h2 id="code-titel">Passwort und Code in einem Feld.</h2>
+    <div class="feld-kasten">
+      <span class="punkte" role="img" aria-label="Passwort">••••••••</span>
+      <span class="code" id="code">643 353</span>
+      <svg class="uhr" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle class="rest" id="rest" cx="18" cy="18" r="15" pathLength="100" stroke-dasharray="70 100"/></svg>
+    </div>
+    <p class="gross leise" style="max-width:33em">Viele Firmen-Zugänge verlangen genau das: das Passwort und direkt dahinter die sechs Ziffern aus der Authenticator-App, die alle 30 Sekunden wechseln. FactorVPN berechnet sie auf Ihrem Mac.</p>
+    <p class="klein">Beispiel mit einem öffentlichen Test-Secret, berechnet in Ihrem Browser.</p>
+  </div>
+</section>
+
+<section class="flaeche" id="funktionen" aria-labelledby="funktionen-titel">
+  <div class="breite">
+    <div class="einleitung">
+      <h2 id="funktionen-titel">Ein Mac-Programm, wie man es erwartet.</h2>
+      <p class="gross leise">Mit SwiftUI für macOS geschrieben, in Hell und Dunkel, mit Menüleiste, Schlüsselbund und Touch ID.</p>
+    </div>
+    <div class="raster">
+      <article class="kachel breit quer">
+        <div>
+          <h3>Zugangsdaten einmal eintragen.</h3>
+          <p>Benutzername, Passwort und TOTP-Secret gehören zur Verbindung. Das Secret geben Sie als Text ein oder übernehmen es aus einem QR-Bild. Der aktuelle Code erscheint gleich darunter, und „Verbindung testen“ prüft alles vor dem Sichern.</p>
+          <p>Der Code kann hinter oder vor dem Passwort stehen oder als Antwort auf eine Static Challenge gesendet werden.</p>
+        </div>
+        <div class="ausblick"><picture><source type="image/avif" media="(prefers-color-scheme: dark)" srcset="bilder/zugangsdaten-dunkel.avif"><source type="image/avif" srcset="bilder/zugangsdaten-hell.avif"><img src="bilder/zugangsdaten-hell.png" width="1120" height="1078" alt="Formular mit Benutzername, Passwort, TOTP-Secret und dem aktuellen Code samt Restzeit" loading="lazy" decoding="async"></picture></div>
+      </article>
+      <article class="kachel">
+        <h3>Immer in der Menüleiste.</h3>
+        <p>Verbinden, trennen oder den aktuellen Code kopieren, ohne das Fenster zu öffnen. Das Schild zeigt den Zustand.</p>
+        <figure class="ausschnitt menue"><picture><source type="image/avif" media="(prefers-color-scheme: dark)" srcset="bilder/menue-dunkel.avif"><source type="image/avif" srcset="bilder/menue-hell.avif"><img src="bilder/menue-hell.png" width="536" height="612" alt="Menü in der Menüleiste mit „Büro“ trennen, zwei weiteren Verbindungen und „Code kopieren“" loading="lazy" decoding="async"></picture></figure>
+      </article>
+      <article class="kachel">
+        <h3>Bleibt verbunden.</h3>
+        <p>Nach Ruhezustand, Netzwechsel oder Abbruch verbindet FactorVPN neu. On-Demand baut den Tunnel auf Wunsch selbst auf, auch nur in bestimmten WLANs.</p>
+        <figure class="ausschnitt"><picture><source type="image/avif" media="(prefers-color-scheme: dark)" srcset="bilder/neuverbinden-dunkel.avif"><source type="image/avif" srcset="bilder/neuverbinden-hell.avif"><img src="bilder/neuverbinden-hell.png" width="1120" height="1016" alt="Einstellungen „Verbindung“ mit „Automatisch neu verbinden“ und dem Verhalten beim Ruhezustand" loading="lazy" decoding="async"></picture></figure>
+      </article>
+      <article class="kachel text">
+        <h3>Sie bestimmen, wann Touch ID fragt.</h3>
+        <ul class="stufen">
+          <li><strong>Keine Abfrage</strong><span>Verbindet ohne Nachfrage. Nötig für On-Demand.</span></li>
+          <li><strong>Beim Verbinden</strong><span>Touch ID oder Passwort beim Verbinden; nach Ruhezustand oder Netzwechsel ohne Nachfrage.</span></li>
+          <li><strong>Immer</strong><span>Touch ID oder Passwort auch nach Ruhezustand, Netzwechsel oder Abbruch.</span></li>
+        </ul>
+      </article>
+      <article class="kachel text">
+        <h3>Alles per Tastatur, alles mit VoiceOver.</h3>
+        <dl class="tasten">
+          <dt>Verbinden</dt><dd><kbd>⌘</kbd> <kbd>↩</kbd></dd>
+          <dt>Trennen</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>↩</kbd></dd>
+          <dt>Code kopieren</dt><dd><kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>C</kbd></dd>
+          <dt>Profil importieren</dt><dd><kbd>⌘</kbd> <kbd>O</kbd></dd>
+          <dt>Protokoll</dt><dd><kbd>⌘</kbd> <kbd>L</kbd></dd>
+        </dl>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="sicherheit" aria-labelledby="sicherheit-titel">
+  <div class="breite">
+    <div class="einleitung">
+      <h2 id="sicherheit-titel">Zugangsdaten gehören in den Schlüsselbund.</h2>
+      <p class="gross leise">Dort speichert FactorVPN Passwort, TOTP-Secret und Profil, auf Wunsch geschützt mit Touch ID. Wie das geschieht, steht im öffentlichen Quelltext.</p>
+    </div>
+    <div class="punkteliste">
+      <div><h3>Nur für die Dauer der Sitzung</h3><p>Die Netzwerkerweiterung erhält Zugangsdaten nur, solange die Verbindung läuft, und überschreibt sie danach. Für On-Demand legt sie eine Kopie im System-Schlüsselbund an, die Administratoren dieses Macs auslesen könnten.</p></div>
+      <div><h3>Nichts davon im Protokoll</h3><p>Passwörter, Codes, Secrets, Tokens und Schlüssel erscheinen in keiner Protokollstufe. Benutzername und Server gelten als private Daten.</p></div>
+      <div><h3>Unsichere Profile fallen auf</h3><p>Profile mit BF-CBC, DES, statischem Schlüssel, TLS unter 1.2 oder schwachen Zertifikaten lehnt FactorVPN mit Begründung ab. Skripte aus einem Profil führt es nie aus.</p></div>
+      <div><h3>IPv6 läuft nicht am VPN vorbei</h3><p>Soll aller Verkehr durch das VPN, gilt das auch, wenn der Server kein IPv6 anbietet. Routen des VPN haben Vorrang vor denen, die ein fremdes Netz vorgibt.</p></div>
+    </div>
+    <div class="hinweis">
+      <h3>Klären Sie das vorher: Ein gespeichertes TOTP-Secret schwächt den zweiten Faktor.</h3>
+      <div>
+        <p>Der Code soll beweisen, dass Sie ein zweites Gerät besitzen. Liegt das Secret neben dem Passwort auf demselben Mac, genügt dieser Mac für beide Faktoren. Schlüsselbund und Touch ID schützen die Daten, aber diese Schwächung bleibt.</p>
+        <p>Betreiber eines VPN können das untersagen. Fragen Sie nach, ob Ihre Organisation das Speichern erlaubt. Wenn nicht, ist FactorVPN für diesen Zugang nicht geeignet.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="flaeche" id="einrichten" aria-labelledby="einrichten-titel">
+  <div class="breite">
+    <div class="einleitung">
+      <h2 id="einrichten-titel">In vier Schritten verbunden.</h2>
+      <p class="gross leise">Laden Sie das DMG, öffnen Sie es und ziehen Sie FactorVPN auf „Applications“. Den Rest zeigt der Assistent.</p>
+    </div>
+    <ol class="schritte">
+      <li><picture><source type="image/avif" media="(prefers-color-scheme: dark)" srcset="bilder/einrichten-dunkel.avif"><source type="image/avif" srcset="bilder/einrichten-hell.avif"><img src="bilder/einrichten-hell.png" width="1800" height="1264" alt="Einrichtungsfenster; der Schritt „System Extension aktivieren“ ist an der Reihe" loading="lazy" decoding="async"></picture><h3><span>1</span>&ensp;Freigaben erteilen</h3><p>macOS fragt einmal nach der Systemerweiterung und einmal nach der VPN-Konfiguration. Der Assistent öffnet die passende Stelle.</p></li>
+      <li><picture><source type="image/avif" media="(prefers-color-scheme: dark)" srcset="bilder/leer-dunkel.avif"><source type="image/avif" srcset="bilder/leer-hell.avif"><img src="bilder/leer-hell.png" width="1800" height="1264" alt="Leeres Hauptfenster mit „Profil importieren“ und einer Ablagefläche" loading="lazy" decoding="async"></picture><h3><span>2</span>&ensp;Profil importieren</h3><p>Ziehen Sie eine .ovpn- oder .conf-Datei ins Fenster, oder gleich den .zip- oder .tgz-Export Ihrer Firewall.</p></li>
+      <li><picture><source type="image/avif" media="(prefers-color-scheme: dark)" srcset="bilder/vorschau-dunkel.avif"><source type="image/avif" srcset="bilder/vorschau-hell.avif"><img src="bilder/vorschau-hell.png" width="1800" height="1264" alt="Importvorschau „Profil geprüft“ mit Server, Protokoll, Anmeldung und Verschlüsselung" loading="lazy" decoding="async"></picture><h3><span>3</span>&ensp;Vorschau prüfen</h3><p>FactorVPN zeigt Server, Protokoll und Verschlüsselung, bevor es nach Zugangsdaten fragt.</p></li>
+      <li><picture><source type="image/avif" media="(prefers-color-scheme: dark)" srcset="bilder/anmeldung-dunkel.avif"><source type="image/avif" srcset="bilder/anmeldung-hell.avif"><img src="bilder/anmeldung-hell.png" width="1800" height="1264" alt="Formular mit ausgefüllten Zugangsdaten und der Taste „Sichern“" loading="lazy" decoding="async"></picture><h3><span>4</span>&ensp;Anmeldung eintragen</h3><p>Passwort und TOTP-Secret eingeben, testen, sichern. Ab jetzt genügt „Verbinden“.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section id="daten" aria-labelledby="daten-titel">
+  <div class="breite">
+    <div class="einleitung"><h2 id="daten-titel">Technische Daten</h2></div>
+    <dl class="daten">
+      <dt>System</dt><dd>macOS 27 auf einem Mac mit Apple-Chip</dd>
+      <dt>VPN</dt><dd>OpenVPN 3 Core über UDP und TCP, IPv4 und IPv6, mehrere Server je Profil</dd>
+      <dt>Verschlüsselung</dt><dd>TLS 1.2 und 1.3, AES-GCM und ChaCha20-Poly1305, <code>tls-auth</code>, <code>tls-crypt</code>, <code>tls-crypt-v2</code></dd>
+      <dt>Anmeldung</dt><dd>Passwort, Zertifikat oder beides; TOTP hinter oder vor dem Passwort; Static Challenge; Auth-Token</dd>
+      <dt>Import</dt><dd>.ovpn, .conf, .zip, .tgz</dd>
+      <dt>Updates</dt><dd>Täglich, signiert und abschaltbar. Eine laufende Verbindung trennt FactorVPN dafür nie ungefragt.</dd>
+      <dt>Nicht möglich</dt><dd>TAP (Layer 2) und <code>fragment</code>; beides unterstützt OpenVPN 3 Core nicht</dd>
+      <dt>Lizenz</dt><dd>Mozilla Public License 2.0</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="flaeche" id="fragen" aria-labelledby="fragen-titel">
+  <div class="breite">
+    <div class="einleitung"><h2 id="fragen-titel">Fragen und Antworten</h2></div>
+    <details><summary>Kann ich den Code auch von Hand eingeben?</summary><p>Nein. FactorVPN ist für Zugänge gedacht, deren TOTP-Secret Sie speichern dürfen. Verbindungen nur mit Passwort oder Zertifikat funktionieren ohne Code.</p></details>
+    <details><summary>Woher bekomme ich mein TOTP-Secret?</summary><p>Aus dem QR-Code oder dem Text, den Ihre Organisation beim Einrichten des zweiten Faktors anzeigt. FactorVPN liest ein gespeichertes Bild dieses QR-Codes, eine otpauth-Adresse oder den Base32-Text. Haben Sie nichts davon mehr, hilft die Stelle weiter, die Ihren Zugang verwaltet.</p></details>
+    <details><summary>Überträgt FactorVPN Daten über mich?</summary><p>Nutzungsdaten nicht. Neben Ihrer VPN-Verbindung ruft die App nur die Update-Informationen von dieser Seite und das Update von GitHub ab. Beides lässt sich unter Einstellungen &gt; Updates abschalten.</p></details>
+    <details><summary>Was sehen andere Benutzer desselben Macs?</summary><p>Nur, dass ein VPN aktiv ist, nicht welches und wohin. Der Tunnel gilt für den ganzen Mac; ein anderer Benutzer kann sich erst verbinden, wenn die laufende Verbindung beendet ist.</p></details>
+    <details><summary>Wie entferne ich FactorVPN wieder?</summary><p>„Hilfe &gt; FactorVPN vollständig entfernen …“ löscht Verbindungen, Schlüsselbund-Einträge, VPN-Konfiguration und Netzwerkerweiterung. Danach ziehen Sie die App in den Papierkorb. Einzelheiten stehen im <a href="https://github.com/bseunig/factorvpn#vollständig-entfernen">README</a>.</p></details>
+    <details><summary>Wer hat FactorVPN geschrieben?</summary><p>Quelltext, Tests und Dokumentation hat Claude, das KI-Modell von Anthropic, in Claude Code geschrieben. Ein Mensch gab die Ziele vor, traf die Entscheidungen und nahm die Ergebnisse ab. <a href="https://github.com/bseunig/factorvpn#entwicklung-mit-claude">Mehr zur Entwicklung</a></p></details>
+  </div>
+</section>
+
+<section class="schluss">
+  <div class="breite">
+    <img class="icon" src="bilder/icon.png" width="88" height="88" alt="" loading="lazy">
+    <h2>Laden, einrichten, verbinden.</h2>
+    <div class="handeln">
+      <a class="knopf" data-laden href="https://github.com/bseunig/factorvpn/releases/latest">FactorVPN laden</a>
+      <a href="https://github.com/bseunig/factorvpn/releases">Versionshinweise</a>
+    </div>
+    <p class="klein">Von Apple notarisiert. Benötigt macOS 27 und einen Mac mit Apple-Chip.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="breite">
+    <p>Die Bildschirmfotos zeigen Beispieldaten. OpenVPN ist eine eingetragene Marke von OpenVPN Inc. FactorVPN ist ein unabhängiges Projekt und steht in keiner Verbindung zu OpenVPN Inc. oder Apple Inc. Mac, macOS und Touch ID sind Marken von Apple Inc.</p>
+    <nav aria-label="Weitere Seiten">
+      <a href="https://github.com/bseunig/factorvpn">GitHub</a>
+      <a href="https://github.com/bseunig/factorvpn/blob/main/LICENSE">Lizenz</a>
+      <a href="https://github.com/bseunig/factorvpn/blob/main/SECURITY.md">Sicherheitslücke melden</a>
+      <a href="https://github.com/bseunig/factorvpn/issues">Fehler melden</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+// Version und direkter Download aus dem Appcast, damit diese Seite bei neuen Versionen aktuell bleibt.
+// Ohne Skript führen die Tasten zur Release-Seite.
+fetch("appcast.xml").then(r => r.ok ? r.text() : Promise.reject()).then(text => {
+  const sparkle = "http://www.andymatuschak.org/xml-namespaces/sparkle";
+  const item = new DOMParser().parseFromString(text, "text/xml").querySelector("item");
+  const version = item.getElementsByTagNameNS(sparkle, "shortVersionString")[0].textContent;
+  const file = item.querySelector("enclosure");
+  const url = file.getAttribute("url"), megabytes = Math.round(file.getAttribute("length") / 1e6);
+  if (!url.startsWith("https://github.com/bseunig/factorvpn/releases/download/")) return;
+  document.querySelectorAll("[data-laden]").forEach(a => a.href = url);
+  document.querySelector("[data-version]").textContent = `Version ${version}, ${megabytes} MB. `;
+}).catch(() => {});
+
+// TOTP (RFC 6238) mit dem öffentlichen Test-Secret JBSWY3DPEHPK3PXP.
+(async () => {
+  const secret = new Uint8Array([72, 101, 108, 108, 111, 33, 222, 173, 190, 239]);
+  const code = document.getElementById("code"), rest = document.getElementById("rest");
+  if (!globalThis.crypto?.subtle) return;
+  const key = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  let shown = -1;
+  const tick = async () => {
+    const now = Date.now() / 1000, step = Math.floor(now / 30);
+    rest.setAttribute("stroke-dasharray", `${(30 - Math.floor(now % 30)) / 30 * 100} 100`);
+    if (step === shown) return;
+    shown = step;
+    const counter = new DataView(new ArrayBuffer(8));
+    counter.setUint32(4, step);
+    const mac = new DataView(await crypto.subtle.sign("HMAC", key, counter.buffer));
+    const value = (mac.getUint32(mac.getUint8(19) & 15) & 0x7fffffff) % 1e6;
+    code.textContent = String(value).padStart(6, "0").replace(/(...)/, "$1 ");
+  };
+  tick();
+  setInterval(tick, 1000);
+})();
+</script>
 </body>
 </html>
