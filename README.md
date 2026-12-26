@@ -4,7 +4,7 @@ Nativer OpenVPN-Client für macOS 27 auf Macs mit Apple-Chip. FactorVPN speicher
 
 > **Vollständig mit Claude entwickelt.** Quelltext, Tests, Skripte und Dokumentation dieses Projekts hat Claude, das KI-Modell von Anthropic, in [Claude Code](https://claude.com/claude-code) geschrieben. Ein Mensch hat die fertige App getestet, den Code aber nicht geprüft. Mehr dazu unter [Entwicklung mit Claude](#entwicklung-mit-claude).
 
-![Hauptfenster von FactorVPN mit einer getrennten Verbindung, der Taste „Verbinden“ und den Profildaten](docs/screenshots/verbindung.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/verbindung-dunkel.png"><img src="docs/screenshots/verbindung.png" width="900" alt="Hauptfenster von FactorVPN mit drei Verbindungen; „Büro“ ist verbunden, darunter stehen Dauer, Tunnel-IP, Server, Verschlüsselung und Datenmenge"></picture>
 
 ## Wichtiger Hinweis zum zweiten Faktor
 
@@ -34,9 +34,9 @@ Nicht möglich: TAP (Layer 2) und `fragment`; beides unterstützt OpenVPN 3 Core
 
 | | |
 | --- | --- |
-| ![Einrichtungsfenster mit vier Schritten; Schritt 2, „System Extension aktivieren“, ist an der Reihe](docs/screenshots/einrichtung.png) | ![Leeres Hauptfenster mit der Taste „Profil importieren“ und einer Ablagefläche für Dateien](docs/screenshots/leer.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/einrichtung-dunkel.png"><img src="docs/screenshots/einrichtung.png" width="900" alt="Einrichtungsfenster mit vier Schritten; Schritt 2, „System Extension aktivieren“, ist an der Reihe"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/leer-dunkel.png"><img src="docs/screenshots/leer.png" width="900" alt="Leeres Hauptfenster mit der Taste „Profil importieren“ und einer Ablagefläche für Dateien"></picture> |
 | **1. Einrichten:** Der Assistent führt durch die Freigaben. | **2. Profil importieren:** Datei auswählen oder ins Fenster ziehen. |
-| ![Importvorschau mit Server, Protokoll, Anmeldung, Verschlüsselung und Steuerkanal](docs/screenshots/import.png) | ![Formular mit Benutzername, Passwort, TOTP-Secret und dem aktuellen Code](docs/screenshots/anmeldung.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/import-dunkel.png"><img src="docs/screenshots/import.png" width="900" alt="Importvorschau mit Server, Protokoll, Anmeldung, Verschlüsselung und Steuerkanal"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/anmeldung-dunkel.png"><img src="docs/screenshots/anmeldung.png" width="900" alt="Formular mit Benutzername, Passwort, TOTP-Secret und dem aktuellen Code"></picture> |
 | **3. Vorschau prüfen:** FactorVPN zeigt, was das Profil enthält. | **4. Anmeldung eintragen:** Das TOTP-Secret lässt sich auch aus einem QR-Bild übernehmen. |
 
 ## Sicherheit in Kürze
