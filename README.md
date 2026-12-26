@@ -2,6 +2,10 @@
 
 Nativer OpenVPN-Client für macOS 27 auf Macs mit Apple-Chip. FactorVPN speichert zu jeder Verbindung Benutzername, Passwort und ein TOTP-Secret und setzt bei jeder Anmeldung einen frischen Einmalcode an das Passwort. Für VPN-Zugänge, die Passwort und Code in einem Feld erwarten, entfällt so das Abtippen aus der Authenticator-App.
 
+> **Vollständig mit Claude entwickelt.** Quelltext, Tests, Skripte und Dokumentation dieses Projekts hat Claude, das KI-Modell von Anthropic, in [Claude Code](https://claude.com/claude-code) geschrieben. Mehr dazu unter [Entwicklung mit Claude](#entwicklung-mit-claude).
+
+![Hauptfenster von FactorVPN mit einer getrennten Verbindung, der Taste „Verbinden“ und den Profildaten](docs/screenshots/verbindung.png)
+
 ## Wichtiger Hinweis zum zweiten Faktor
 
 **Ein gespeichertes TOTP-Secret schwächt den zweiten Faktor.** Der Code soll beweisen, dass Sie ein zweites Gerät besitzen. Liegt das Secret neben dem Passwort auf demselben Mac, genügt dieser Mac für beide Faktoren. FactorVPN schützt die Daten mit dem Schlüsselbund und auf Wunsch mit Touch ID bei jedem Verbinden, aber diese Schwächung bleibt.
@@ -25,6 +29,15 @@ Nicht möglich: TAP (Layer 2) und `fragment`; beides unterstützt OpenVPN 3 Core
 - Beim ersten Start führt FactorVPN durch zwei Freigaben, die nur Sie erteilen können:
   1. die Systemerweiterung unter Systemeinstellungen > Allgemein > Anmeldeobjekte & Erweiterungen > Netzwerkerweiterungen
   2. die VPN-Konfiguration („FactorVPN möchte VPN-Konfigurationen hinzufügen“ > Erlauben)
+
+### Schritt für Schritt
+
+| | |
+| --- | --- |
+| ![Einrichtungsfenster mit vier Schritten; Schritt 2, „System Extension aktivieren“, ist an der Reihe](docs/screenshots/einrichtung.png) | ![Leeres Hauptfenster mit der Taste „Profil importieren“ und einer Ablagefläche für Dateien](docs/screenshots/leer.png) |
+| **1. Einrichten:** Der Assistent führt durch die Freigaben. | **2. Profil importieren:** Datei auswählen oder ins Fenster ziehen. |
+| ![Importvorschau mit Server, Protokoll, Anmeldung, Verschlüsselung und Steuerkanal](docs/screenshots/import.png) | ![Formular mit Benutzername, Passwort, TOTP-Secret und dem aktuellen Code](docs/screenshots/anmeldung.png) |
+| **3. Vorschau prüfen:** FactorVPN zeigt, was das Profil enthält. | **4. Anmeldung eintragen:** Das TOTP-Secret lässt sich auch aus einem QR-Bild übernehmen. |
 
 ## Sicherheit in Kürze
 
@@ -70,6 +83,12 @@ xcodebuild -project FactorVPN.xcodeproj -scheme FactorVPN -configuration Debug \
 ```
 
 Weitere Befehle (Tests, Testserver, Abnahmeskripte) stehen in [CLAUDE.md](CLAUDE.md), die Spezifikation in [SPEC.md](SPEC.md). Der Testserver in `TestServer/` läuft in Docker und verwendet nur Wegwerf-Zertifikate und das öffentliche Test-Secret `JBSWY3DPEHPK3PXP`.
+
+## Entwicklung mit Claude
+
+FactorVPN ist vollständig mit Claude entstanden: App, Netzwerkerweiterung, OpenVPN-Brücke, Tests, Testserver, Release-Skripte und Dokumentation. Ein Mensch gab die Ziele vor, traf die Entscheidungen und übernahm die Schritte, die Claude nicht ausführen kann, etwa Freigaben in macOS, Zertifikate und Touch ID. Nicht von Claude stammen die unter [Lizenz](#lizenz) genannten Komponenten.
+
+Gearbeitet wurde in Etappen nach [SPEC.md](SPEC.md), jede mit Tests und einer Abnahme am Ende. Die Arbeitsregeln für Claude stehen in [CLAUDE.md](CLAUDE.md).
 
 ## Lizenz
 
