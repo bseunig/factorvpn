@@ -104,6 +104,7 @@ section { padding: clamp(72px, 10vw, 128px) 0; }
 .quer { display: grid; grid-template-columns: 1fr 1.15fr; gap: 40px; align-items: center; padding: 0 0 0 44px; }
 .quer > div { display: grid; gap: 12px; padding-block: 44px; }
 .quer .ausblick { align-self: stretch; background: var(--himmel); padding: 40px 0; overflow: hidden; justify-items: center; align-items: center; }
+.quer .ausblick picture { width: 100%; }
 .quer .ausblick img { width: min(500px, 88%); margin-inline: auto; border-radius: 16px; box-shadow: var(--schatten); }
 
 .stufen { list-style: none; padding: 0; display: grid; gap: 0; margin-top: 8px; }
@@ -224,17 +225,17 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; border-top: 1px soli
           <p>Benutzername, Passwort und TOTP-Secret gehören zur Verbindung. Das Secret geben Sie als Text ein oder übernehmen es aus einem QR-Bild. Der aktuelle Code erscheint gleich darunter, und „Verbindung testen“ prüft alles vor dem Sichern.</p>
           <p>Der Code kann hinter oder vor dem Passwort stehen oder als Antwort auf eine Static Challenge gesendet werden.</p>
         </div>
-        <div class="ausblick"><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/zugangsdaten-dunkel.png"><img src="bilder/zugangsdaten-hell.png" width="1120" height="1078" alt="Formular mit Benutzername, Passwort, TOTP-Secret und dem aktuellen Code samt Restzeit" loading="lazy" decoding="async"></picture></div>
+        <div class="ausblick"><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/zugangsdaten-dunkel.png"><img src="bilder/zugangsdaten-hell.png" width="1120" height="1078" alt="Formular mit Benutzername, Passwort, TOTP-Secret und dem aktuellen Code samt Restzeit" decoding="async"></picture></div>
       </article>
       <article class="kachel">
         <h3>Immer in der Menüleiste.</h3>
         <p>Verbinden, trennen oder den aktuellen Code kopieren, ohne das Fenster zu öffnen. Das Schild zeigt den Zustand.</p>
-        <figure class="ausschnitt menue"><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/menue-dunkel.png"><img src="bilder/menue-hell.png" width="536" height="612" alt="Menü in der Menüleiste mit „Büro“ trennen, zwei weiteren Verbindungen und „Code kopieren“" loading="lazy" decoding="async"></picture></figure>
+        <figure class="ausschnitt menue"><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/menue-dunkel.png"><img src="bilder/menue-hell.png" width="536" height="612" alt="Menü in der Menüleiste mit „Büro“ trennen, zwei weiteren Verbindungen und „Code kopieren“" decoding="async"></picture></figure>
       </article>
       <article class="kachel">
         <h3>Bleibt verbunden.</h3>
         <p>Nach Ruhezustand, Netzwechsel oder Abbruch verbindet FactorVPN neu. On-Demand baut den Tunnel auf Wunsch selbst auf, auch nur in bestimmten WLANs.</p>
-        <figure class="ausschnitt"><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/neuverbinden-dunkel.png"><img src="bilder/neuverbinden-hell.png" width="1120" height="1016" alt="Einstellungen „Verbindung“ mit „Automatisch neu verbinden“ und dem Verhalten beim Ruhezustand" loading="lazy" decoding="async"></picture></figure>
+        <figure class="ausschnitt"><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/neuverbinden-dunkel.png"><img src="bilder/neuverbinden-hell.png" width="1120" height="1016" alt="Einstellungen „Verbindung“ mit „Automatisch neu verbinden“ und dem Verhalten beim Ruhezustand" decoding="async"></picture></figure>
       </article>
       <article class="kachel text">
         <h3>Sie bestimmen, wann Touch ID fragt.</h3>
@@ -287,10 +288,10 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; border-top: 1px soli
       <p class="gross leise">Laden Sie das DMG, öffnen Sie es und ziehen Sie FactorVPN auf „Applications“. Den Rest zeigt der Assistent.</p>
     </div>
     <ol class="schritte">
-      <li><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/einrichten-dunkel.png"><img src="bilder/einrichten-hell.png" width="1800" height="1264" alt="Einrichtungsfenster; der Schritt „System Extension aktivieren“ ist an der Reihe" loading="lazy" decoding="async"></picture><h3><span>1</span>&ensp;Freigaben erteilen</h3><p>macOS fragt einmal nach der Systemerweiterung und einmal nach der VPN-Konfiguration. Der Assistent öffnet die passende Stelle.</p></li>
-      <li><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/leer-dunkel.png"><img src="bilder/leer-hell.png" width="1800" height="1264" alt="Leeres Hauptfenster mit „Profil importieren“ und einer Ablagefläche" loading="lazy" decoding="async"></picture><h3><span>2</span>&ensp;Profil importieren</h3><p>Ziehen Sie eine .ovpn- oder .conf-Datei ins Fenster, oder gleich den .zip- oder .tgz-Export Ihrer Firewall.</p></li>
-      <li><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/vorschau-dunkel.png"><img src="bilder/vorschau-hell.png" width="1800" height="1264" alt="Importvorschau „Profil geprüft“ mit Server, Protokoll, Anmeldung und Verschlüsselung" loading="lazy" decoding="async"></picture><h3><span>3</span>&ensp;Vorschau prüfen</h3><p>FactorVPN zeigt Server, Protokoll und Verschlüsselung, bevor es nach Zugangsdaten fragt.</p></li>
-      <li><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/anmeldung-dunkel.png"><img src="bilder/anmeldung-hell.png" width="1800" height="1264" alt="Formular mit ausgefüllten Zugangsdaten und der Taste „Sichern“" loading="lazy" decoding="async"></picture><h3><span>4</span>&ensp;Anmeldung eintragen</h3><p>Passwort und TOTP-Secret eingeben, testen, sichern. Ab jetzt genügt „Verbinden“.</p></li>
+      <li><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/einrichten-dunkel.png"><img src="bilder/einrichten-hell.png" width="1800" height="1264" alt="Einrichtungsfenster; der Schritt „System Extension aktivieren“ ist an der Reihe" decoding="async"></picture><h3><span>1</span>&ensp;Freigaben erteilen</h3><p>macOS fragt einmal nach der Systemerweiterung und einmal nach der VPN-Konfiguration. Der Assistent öffnet die passende Stelle.</p></li>
+      <li><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/leer-dunkel.png"><img src="bilder/leer-hell.png" width="1800" height="1264" alt="Leeres Hauptfenster mit „Profil importieren“ und einer Ablagefläche" decoding="async"></picture><h3><span>2</span>&ensp;Profil importieren</h3><p>Ziehen Sie eine .ovpn- oder .conf-Datei ins Fenster, oder gleich den .zip- oder .tgz-Export Ihrer Firewall.</p></li>
+      <li><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/vorschau-dunkel.png"><img src="bilder/vorschau-hell.png" width="1800" height="1264" alt="Importvorschau „Profil geprüft“ mit Server, Protokoll, Anmeldung und Verschlüsselung" decoding="async"></picture><h3><span>3</span>&ensp;Vorschau prüfen</h3><p>FactorVPN zeigt Server, Protokoll und Verschlüsselung, bevor es nach Zugangsdaten fragt.</p></li>
+      <li><picture><source media="(prefers-color-scheme: dark)" srcset="bilder/anmeldung-dunkel.png"><img src="bilder/anmeldung-hell.png" width="1800" height="1264" alt="Formular mit ausgefüllten Zugangsdaten und der Taste „Sichern“" decoding="async"></picture><h3><span>4</span>&ensp;Anmeldung eintragen</h3><p>Passwort und TOTP-Secret eingeben, testen, sichern. Ab jetzt genügt „Verbinden“.</p></li>
     </ol>
   </div>
 </section>
@@ -325,7 +326,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; border-top: 1px soli
 
 <section class="schluss">
   <div class="breite">
-    <img class="icon" src="bilder/icon.png" width="88" height="88" alt="" loading="lazy">
+    <img class="icon" src="bilder/icon.png" width="88" height="88" alt="">
     <h2>Laden, einrichten, verbinden.</h2>
     <div class="handeln">
       <a class="knopf" data-laden href="https://github.com/bseunig/factorvpn/releases/latest">FactorVPN laden</a>
